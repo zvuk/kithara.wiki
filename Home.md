@@ -24,7 +24,8 @@ experience is the initial product reference, not the limit of the engine.
 - [[Strategy]] — product layers, responsibility boundaries, design principles,
   and long-term ambition.
 - [[Roadmap]] — ordered strategic outcomes and acceptance principles.
-- [Kithara Development](https://github.com/users/gerasim13/projects/3/views/1) — capability-level work, order, and
+- [[Crates]] — crate architecture, contracts, and decision rationale.
+- [Kithara Development](https://github.com/users/gerasim13/projects/3/views/1) — capability and task order and
   status.
 - [Roadmap and product-direction feedback](https://github.com/zvuk/kithara/discussions/221) — propose
   workflows, priorities, and missing outcomes.
@@ -33,6 +34,6 @@ experience is the initial product reference, not the limit of the engine.
 
 ## Sources of Truth
 
-The Wiki owns strategy. GitHub Projects owns capability order and status.
+The Wiki owns strategy and crate contract explanations. GitHub Projects owns capability and task order and status.
 Discussions retain feedback and context. Issues and pull requests hold active
 implementation detail and evidence.

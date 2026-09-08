@@ -3,6 +3,7 @@
 - [[Home]]
 - [[Strategy]]
 - [[Roadmap]]
+- [[Crates]]
 
 ## Development
 

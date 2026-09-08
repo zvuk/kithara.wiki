@@ -21,7 +21,7 @@ Architecture and cross-file contracts belong to the owning crate. Each page reco
 - [kithara-file](kithara-file)
 - [kithara-hls](kithara-hls)
 - [kithara-host](kithara-host)
-- [kithara-macros](kithara-macros)
+- [kithara-derive](kithara-derive)
 - [kithara-mpa](kithara-mpa)
 - [kithara-net](kithara-net)
 - [kithara-output](kithara-output)

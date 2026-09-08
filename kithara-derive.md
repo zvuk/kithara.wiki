@@ -1,6 +1,6 @@
-# kithara-macros
+# kithara-derive
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-macros). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-macros/README.md) · [All crates](Crates).
+Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-derive). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-derive/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -90,3 +90,16 @@ A generated patch is `Deserialize` and never `Serialize`. By the time a document
 is typed its `$ENV` references are resolved, so the patch holds secrets in the
 clear; serializing one would write them out. The derive emits no `Serialize`,
 and adding one to a configuration must not add one to its patch.
+
+## Bounded Scalars
+
+`#[derive(Ranged)]` declares a newtype that cannot hold a value outside its
+range, so a bound crosses a crate boundary as a type rather than as loose
+constants a caller must remember to clamp against. It is the only way a
+bounded newtype enters the workspace: a hand-written `MIN`/`MAX` pair with a
+`contains` check or a clamping constructor is a defect, and `derivable_ranged`
+says so. `checked` and the generated `Deserialize` refuse; `clamp` is the
+explicit exception a knob opts into, and it maps `NaN` to `DEFAULT` rather
+than propagating it through every later comparison. `Serialize` is never
+emitted. The generated code names `::core` and `::serde` only, so a crate that
+declares a `Ranged` type must carry `serde`. Standard derives stay at the site.

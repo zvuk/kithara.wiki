@@ -1,6 +1,6 @@
 # kithara-platform
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-platform). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-platform/README.md) · [All crates](Crates).
+Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-platform). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-platform/README.md) · [All crates](Crates).
 
 
 ## Backend Selection
@@ -70,15 +70,6 @@ dependency (`arch.tokio_dep_quarantine`); consumers route through the platform s
 under `flash` it is the virtual clock. `web_time` is internal to this crate and
 `std::time::{Instant, Duration}` is banned outside it. Gates: `arch.no-direct-time`,
 `arch.no-direct-thread-wait`, and `arch.no-implicit-clock` (hidden clock reads in library code).
-
-## Ranged Values
-
-`ranged!` declares a float newtype that cannot hold a value outside its range, so a bound
-crosses a crate boundary as a type rather than as loose constants a caller must remember to
-clamp against. `From` clamps and maps `NaN` to `DEFAULT` rather than propagating it through every
-later comparison; `checked` rejects instead. The owning crate declares the type next to the code
-that defines the range; every other crate imports it. Plain `f32` stays at ABI and RT-message
-boundaries, which convert once at the door.
 
 ## Virtual Time (`flash`)
 

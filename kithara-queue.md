@@ -89,11 +89,15 @@ wiring fields.
 
 ## Event flow
 
+[PR #354](https://github.com/zvuk/kithara/pull/354) makes the player event carry
+its item identity directly. The FFI bridge takes its current-item routing identity
+from that event; queue selection notifications retain their own observer contract.
+
 `Queue::subscribe` returns a receiver on the shared `EventBus`: `Event::Queue` plus the
 underlying player / audio / hls / file / downloader events.
 
 - `CurrentTrackChanged { id: Option<TrackId> }` mirrors
-  `PlayerEvent::CurrentItemChanged`, re-announced by `seek` after queue end.
+  `PlayerEvent::CurrentItemChanged { item: Option<TrackId> }`, re-announced by `seek` after queue end.
 - `CurrentTrackAdvance { id, reason }` is published wherever the queue itself commits
   a selection, carrying the `AdvanceReason`.
 - `NextTrackReady { id, index }` fires when a load lands in a still-valid slot.

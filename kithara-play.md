@@ -375,12 +375,21 @@ this crate always links `kithara-file`, `kithara-hls`, `kithara-abr`,
 `kithara-assets`, `kithara-net`.
 
 ## Current Item
+
+[PR #354](https://github.com/zvuk/kithara/pull/354) adds `item: Option<TrackId>` to
+`PlayerEvent::CurrentItemChanged`. `Playlist` retains the item identity when its
+resource is transferred to the processor; clearing or removing the slot removes
+that identity, and replacement installs the replacement identity. Publication
+stamps the selected identity under the playlist lock and sends after releasing it.
+The FFI bridge updates its current-item routing identity from this player event,
+not from `QueueEvent::CurrentTrackChanged`.
+
 `PlayerEvent::CurrentItemChanged` means the *identity* of the current item
 changed - **not merely that playback (re)started.** A bare `play()` resuming the
 already-current item must not emit it: consumers treat it as a track switch and
 do real work such as re-analysing the waveform. `Playlist` owns the current index
 and the announce-dedup state, and `ItemQueue::announce_current_item` is the sole
-publisher (`announce_deduplicates_current_item_event`); a mutation that can
+publisher; a mutation that can
 change identity under a reused index resets the dedup state so the next `play()`
 re-announces. `play()` announces only when the item actually loaded, since an
 empty slot means the load is still in flight and announcing would send the

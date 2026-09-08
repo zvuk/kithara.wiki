@@ -32,8 +32,10 @@ event (`FileEvent` / `HlsEvent`); conversion to `Event` happens at publish time 
 
 ## Features
 
+[PR #354](https://github.com/zvuk/kithara/pull/354) removes the unused `AppEvent` and the `app` feature. The remaining domain features are removed in subsequent ownership moves in that draft.
+
 All `Event` variants and sub-enums are feature-gated; defaults turn everything on. Default-on domains:
-`abr`, `app`, `asset`, `audio`, `decoder`, `downloader`, `drm`, `file`, `hls`, `player`, `queue`; `hls`
+`abr`, `asset`, `audio`, `decoder`, `downloader`, `drm`, `file`, `hls`, `player`, `queue`; `hls`
 implies `abr`; `downloader` alone pulls dependencies (`kithara-net`, `url`). `Event::Bus`, `Envelope`,
 `EventBus`, `BusScope`, `EventReceiver`, `SlotId`, `TrackId`, and `SeekEpoch` are unconditional. Off by
 default: `client-reqwest`, `client-wreq`, `tls-rustls`, `tls-native` — they forward HTTP backend and TLS

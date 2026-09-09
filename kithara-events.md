@@ -1,59 +1,39 @@
 # kithara-events
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-events). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-events/README.md) · [All crates](Crates).
+[API and usage](https://github.com/zvuk/kithara/blob/main/crates/kithara-events/README.md) · [All crates](Crates). The typed-channel contract is introduced by [PR #354](https://github.com/zvuk/kithara/pull/354).
 
-## Bus routing
+## Scope and channel ownership
 
-- One root `EventBus` per player; `scoped()` / `scoped_labeled()` mint children sharing the same topic
-  registry, each with its own `tokio::sync::broadcast` channel.
-- Publishing sends to the publisher's channel **and every ancestor**. Subscribing to a scope sees only
-  that scope's subtree; siblings are invisible. Isolation comes from channel topology — there is no
-  receiver-side filtering.
-- Bus ids come from a process-wide monotonic counter and are never reused. Dropping a bus removes its
-  topic only when its channel has no receivers left.
-- Capacity is per channel, fixed at root creation (`DEFAULT_EVENT_BUS_CAPACITY` = 1024, clamped to ≥ 1)
-  and inherited by children. A slow subscriber gets `RecvError::Lagged(n)`; events are dropped for that
-  receiver, never buffered unboundedly.
-- Every event is wrapped in `Envelope { event, meta }`. `EventMeta` carries `origin` (publishing scope
-  id), `seq` from one counter shared by the whole hierarchy, `ts_micros` relative to a process-wide
-  `Instant` base, and the `deck` / `track` labels. `ScopeLabel` is inherited: a child's `Some`
-  overrides, `None` keeps the parent's value.
+Each bus scope owns one channel per concrete event type. A subscription creates its channel lazily. Publishing visits the current scope and its ancestors, sending only through channels already created for that type. A parent publication never travels down to a child, and siblings cannot observe each other.
 
-## DeferredBus — decode-core hand-off
+Scopes own channels independently of receivers. Dropping the last receiver leaves the channel available for a later subscription. A receiver reports Closed after the last bus retaining its scope is gone and its queued events have been drained. Descendants retain their ancestor scopes. Bus identifiers are monotonically allocated and never reused.
 
-`broadcast::Sender::send` takes an internal lock, forbidden on the worker's forbid-blocking decode core,
-so `DeferredBus<E>` splits publishing. `enqueue` runs on the decode core: lock-free, alloc-free push into
-a fixed `ArrayQueue`, stamping `seq` and `ts_micros` at enqueue time so ordering reflects decode order,
-not flush order; a full ring **drops** the event and bumps a counter (the only high-volume producer is
-monotonic progress, where the next pass supersedes the drop). `flush` runs in the unchecked scheduler
-shell, drains FIFO, publishes, and surfaces anything dropped since the last flush as
-`BusEvent::Overflow { scope, dropped }` with the exact count. The ring element is the narrow per-domain
-event (`FileEvent` / `HlsEvent`); conversion to `Event` happens at publish time so the ring stays small.
+Channel capacity is fixed at root construction, clamped to at least one, and inherited by descendants. Each type receives that capacity independently. A lagging receiver gets Lagged with the number of lost events; queues never grow beyond their configured capacity. A publication without an existing channel does not create one. Routing uses no new allocation, although payload cloning retains the payload type's own semantics.
 
-## Features
+## Events and consumer sets
 
-[PR #354](https://github.com/zvuk/kithara/pull/354) removes the unused `AppEvent` and the `app` feature. The remaining domain features are removed in subsequent ownership moves in that draft.
+Event is a marker for concrete Clone, Debug, Send, Sync, static values. EventSet adapts the exact member types a consumer observes into one receiver. Every Event is also a one-member EventSet. Multi-member sets use the EventSet derive, which supplies conversions, subscriptions and publication dispatch; they must not also derive derive_more::From.
 
-All `Event` variants and sub-enums are feature-gated; defaults turn everything on. Default-on domains:
-`abr`, `asset`, `audio`, `decoder`, `downloader`, `drm`, `file`, `hls`, `player`, `queue`; `hls`
-implies `abr`; `downloader` alone pulls dependencies (`kithara-net`, `url`). `Event::Bus`, `Envelope`,
-`EventBus`, `BusScope`, `EventReceiver`, `SlotId`, `TrackId`, and `SeekEpoch` are unconditional. Off by
-default: `client-reqwest`, `client-wreq`, `tls-rustls`, `tls-native` — they forward HTTP backend and TLS
-selection to `kithara-net` through weak (`?`) refs, so enabling one never force-enables that optional dep.
+Each member preserves channel order. Across members, declaration order is receive priority, not a global FIFO guarantee. Async receive skips channels that have reported Closed and terminates when all members close. Nonblocking receive returns lag immediately, scans past empty and closed members, reports Empty while any member is open, and otherwise reports Closed.
 
-## Conversions
+Envelope carries the value and publication metadata. Its map operation changes only the payload. EventMeta records publishing scope, hierarchy-wide sequence, timestamp, and inherited deck/track labels. A child label overrides a parent only where the child provides Some. Neither Envelope nor EventMeta has an external public constructor. The self-crate alias permits event derives inside the bus crate without a second implementation path.
 
-- `From<…Event> for Event` for every subsystem event, so `bus.publish(HlsEvent::EndOfStream)` works
-  without naming the top-level enum.
-- `TrackId` ↔ `u64` both ways, plus `Display`. Ids come from `TrackId::allocate()`, one process-wide
-  counter starting at 0 and never reset, so the `audioId` reported over FFI is exactly the queue's
-  internal value.
-- `AbrMode` ↔ `usize` is a packed FFI encoding, not a plain index: `Manual(i)` → `i`, `Auto(None)` →
-  `usize::MAX`, `Auto(Some(v))` → `usize::MAX - 1 - v`. Values at or above `usize::MAX / 2` decode as
-  `Auto`.
-- `Duration` → `MediaTime` (`From`) and `&MediaTime` → `Duration` (`TryFrom`, rejecting invalid and
-  indefinite times); `Display` on `FileError`, `HlsError`, the canonical `AudioSpec` event payload,
-  `VariantIndex`, and `TrackId`.
-- `FileError` covers only local/non-network failures and `FileEvent` variants are reader-side facts;
-  network failures and request lifecycle arrive as `DownloaderEvent` (with a typed
-  `kithara_net::NetError`) on the same bus scope.
+## Deferred publication
+
+DeferredBus carries a narrow consumer set through a fixed ArrayQueue. Enqueue takes the hierarchy sequence and pushes without locks, allocations or clock reads. A full ring drops the event and increments its drop counter. Flush runs in the unchecked scheduler shell, stamps the current publication time, drains in producer order and dispatches each set member to its typed channel. It then publishes BusEvent::Overflow with the exact number dropped since the prior flush.
+
+Broadcast send takes an internal lock and therefore stays outside the forbid-blocking decode core. Sequence reflects enqueue order; timestamp reflects flush time. Audio's deferred ring carries AudioLaneEvent, the Audio/Decoder pair owned by its producer surface.
+
+## Channel memory
+
+A native probe measured Envelope sizes in bytes: Abr 96, Asset 128, Audio 128, Bus 72, Decoder 144, Dj 96, Downloader 208, Drm 112, Engine 88, File 88, Hls 128, Item 64, Player 104, Queue 96, Session 88, Transport 96.
+
+At capacity 1024, adding an estimated 32 bytes per slot gives:
+
+| Consumer | Channel estimate (bytes) |
+| --- | ---: |
+| Native queue (six types) | 811,008 |
+| Native item (seven types) | 1,155,072 |
+| Web root (both sets) | 1,966,080 |
+
+These are channel storage estimates derived from measured envelope sizes, not process RSS measurements. Slot overhead remains approximate; heap allocations owned by payloads are excluded. All three totals remain within 25% of the design estimates.

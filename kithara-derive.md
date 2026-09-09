@@ -9,8 +9,9 @@ only way a `<X>Patch` type enters the workspace: a hand-written patch struct or
 a hand-written merge is a defect, not a style choice.
 
 The crate owns no runtime state and depends on nothing but `syn`, `quote`, and
-`proc-macro2`. The generated code names `::serde` and `::core` only, so a
-consuming crate needs `serde` and nothing else.
+`proc-macro2`. Patch and Ranged expansions name `::serde` and `::core`; Event and EventSet
+expansions name `::kithara_events` and `::core`. Consumers carry the direct
+dependency required by their derives.
 
 ## What The Derive Emits
 
@@ -103,3 +104,19 @@ explicit exception a knob opts into, and it maps `NaN` to `DEFAULT` rather
 than propagating it through every later comparison. `Serialize` is never
 emitted. The generated code names `::core` and `::serde` only, so a crate that
 declares a `Ranged` type must carry `serde`. Standard derives stay at the site.
+
+## Events And Consumer Sets
+
+[PR #354](https://github.com/zvuk/kithara/pull/354) adds `Event` and `EventSet`.
+`Event` emits the marker implementation for a concrete struct or enum and refuses
+unions, generics, lifetimes, and const parameters. Bounds remain the event trait's
+contract, checked when the generated implementation is compiled.
+
+`EventSet` accepts a nonempty concrete enum with exactly one unnamed event field
+per variant. It emits the member conversions and one receiver per event type.
+Do not combine it with `derive_more::From`, which would duplicate those impls.
+Variant declaration order is receive priority. Async receive skips closed members
+and returns Closed only when all are closed; nonblocking receive returns lag
+immediately, keeps scanning empty/closed members, and reports Empty while any
+member remains open. Publication dispatches the wrapped event with its original
+metadata. Generated paths require a direct `kithara-events` dependency.

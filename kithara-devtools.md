@@ -174,6 +174,20 @@ What is not visible there:
   missing tool — it reports a non-zero exit. `docker/ci.Dockerfile` adds the
   component for that reason alone.
 
+## Compiler-cache backend
+
+Independent `sccache` processes cannot reliably share a disk backend while they
+remain running, because each process holds its own cache index. CI therefore uses
+a host-local S3-compatible backend for compiler artifacts. The backend is
+provisioned through `just ci cache`; its Compose service is pinned by
+`.config/ci-pins.toml` and keeps credentials outside the repository.
+
+Each trust class has a separate bucket and writer credential. The service binds
+only to host loopback and the CI Docker network. A hard quota and seven-day
+expiry constrain retained artifacts; quota exhaustion rejects new writes rather
+than evicting old entries. This backend shares compilation outputs only: Cargo
+target reuse and final binary linking remain separate concerns.
+
 ## Stress run ownership
 
 `stress run` is the sole portable lifecycle owner for repeated-test evidence,

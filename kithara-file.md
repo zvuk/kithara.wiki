@@ -5,6 +5,8 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 ## Architecture
 
+`kithara-file` owns `FileError`, `FileEvent`, and `TotalBytesSource`. `FileEvent::Opened` carries the canonical `kithara-stream` `AudioCodec` and `ContainerFormat` values directly.
+
 `FileConfig<S>::for_src(src)` -> `File<S>` (StreamType marker) -> internal `FileCoord`, which splits by
 source: `FileSrc::Local` reads through `AssetStore<S>` with an absolute `ResourceKey`;
 `FileSrc::Remote` runs an internal pull-driven `FilePeer` emitting `FetchCmd` batches to the

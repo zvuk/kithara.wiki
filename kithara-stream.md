@@ -5,6 +5,10 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 ## Architecture
 
+`SeekEpoch` is the canonical cross-crate identity for a seek generation. Stream,
+file, HLS and audio events carry this same value so stale work can be compared
+without a domain-specific mirror.
+
 `Peer::poll_next()` yields `FetchCmd`s to the `Downloader` (shared HTTP pool),
 which writes chunks into a `StorageResource` and calls `on_complete()` on the peer;
 `Stream<T>` (`Read + Seek`) reads that same resource through a `Source` impl

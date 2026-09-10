@@ -12,6 +12,10 @@ Channel capacity is fixed at root construction, clamped to at least one, and inh
 
 ## Events and consumer sets
 
+This crate owns the typed bus, scope identity, envelopes and consumer-set
+machinery. Domain event vocabularies are owned by their domain crates; HLS and
+DRM events live in `kithara-hls`, and seek epochs live in `kithara-stream`.
+
 Event is a marker for concrete Clone, Debug, Send, Sync, static values. EventSet adapts the exact member types a consumer observes into one receiver. Every Event is also a one-member EventSet. Multi-member sets use the EventSet derive, which supplies conversions, subscriptions and publication dispatch; they must not also derive derive_more::From.
 
 Each member preserves channel order. Across members, declaration order is receive priority, not a global FIFO guarantee. Async receive skips channels that have reported Closed and terminates when all members close. Nonblocking receive returns lag immediately, scans past empty and closed members, reports Empty while any member is open, and otherwise reports Closed.

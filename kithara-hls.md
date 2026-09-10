@@ -10,6 +10,10 @@ file/segment source contract to [kithara-stream](kithara-stream).
 
 ## Architecture
 
+This crate owns `HlsEvent` and `DrmEvent`. `HlsFailure` is the event payload for
+reader-side protocol failures; `HlsError` remains the crate's operational error
+type returned by HLS APIs. Event seek fields use `kithara-stream::SeekEpoch`.
+
 `HlsConfig<S>` -> `Hls<S>` (`StreamType`) -> `HlsCoord<S>`, which owns
 `SessionSlots<S>` (active + optional incoming `HlsSession<S>` -> `HlsVariant<S>`),
 `PlaylistCache<S>`, and `KeyStore<S>`. `HlsPeer<S>` (`impl dl::Peer`) drives the

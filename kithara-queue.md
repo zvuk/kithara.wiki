@@ -89,12 +89,13 @@ wiring fields.
 
 ## Event flow
 
+The crate owns `QueueEvent`, `TrackStatus`, `AdvanceReason`, `QueueRepeatMode`, and the `ItemEvent` values translated by its engine-event bridge. They use the shared `kithara-events` bus; `TrackId` remains a bus identity owned there.
+
 [PR #354](https://github.com/zvuk/kithara/pull/354) makes the player event carry
 its item identity directly. The FFI bridge takes its current-item routing identity
 from that event; queue selection notifications retain their own observer contract.
 
-`Queue::subscribe` returns a receiver on the shared `EventBus`: `Event::Queue` plus the
-underlying player / audio / hls / file / downloader events.
+`Queue::subscribe` returns typed receivers on the shared `EventBus` for `QueueEvent` and the underlying player, audio, HLS, file, and downloader events.
 
 - `CurrentTrackChanged { id: Option<TrackId> }` mirrors
   `PlayerEvent::CurrentItemChanged { item: Option<TrackId> }`, re-announced by `seek` after queue end.

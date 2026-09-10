@@ -6,7 +6,7 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 The Host owns the session root sync group and its member values, the shared
 Firewheel graph, session transport, mix tap, output limiter, and native or web
-audio backend. The graph registry is only a projection of Host-owned members;
+audio backend. It also owns `TransportEvent`, the committed tempo, play-state, seek, and failure facts published by that transport. The graph registry is only a projection of Host-owned members;
 it must not become a second mutable synchronization topology. On wasm the
 main-thread member owns the sendable synchronization state and desired level;
 the remote Worker Host retains the Queue runtime and its worker-bound JS

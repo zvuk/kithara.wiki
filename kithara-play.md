@@ -127,7 +127,7 @@ node event queue. Replacement swaps the whole band array behind the `ArcSwap`
 every handle clone points at (`a_handle_clone_sees_the_replacement_band_array`).
 
 ## Events
-The crate owns its playback, engine, session, DJ, route, port, and timing event vocabulary. These types are published through the shared `kithara-events` bus; `SlotId` and `TrackId` remain bus identities owned by that crate.
+The crate owns its playback, engine, session, DJ, route, port, and timing vocabulary. These types are published through the shared `kithara-events` bus; `SlotId` and `TrackId` remain bus identities owned by that crate.
 
 One `kithara_events::EventBus` per player: `player.subscribe()` and
 `engine.subscribe()` return receivers on the *same* bus. `SessionDuckingMode` is

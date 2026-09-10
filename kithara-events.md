@@ -13,7 +13,7 @@ Channel capacity is fixed at root construction, clamped to at least one, and inh
 ## Events and consumer sets
 
 This crate owns the typed bus, scope identity, envelopes and consumer-set
-machinery. Domain event vocabularies are owned by their domain crates. Playback, route, and port event values live in `kithara-play`; committed session-transport facts live in `kithara-host`; queue lifecycle and item-stall events live in `kithara-queue`; HLS and DRM events live in `kithara-hls`; seek epochs live in `kithara-stream`.
+machinery. It is featureless: domain selection belongs to consumers rather than the bus manifest. Domain event vocabularies are owned by their domain crates. Playback, route, and port event values live in `kithara-play`; committed session-transport facts live in `kithara-host`; queue lifecycle and item-stall events live in `kithara-queue`; HLS and DRM events live in `kithara-hls`; seek epochs live in `kithara-stream`.
 
 Event is a marker for concrete Clone, Debug, Send, Sync, static values. EventSet adapts the exact member types a consumer observes into one receiver. Every Event is also a one-member EventSet. Multi-member sets use the EventSet derive, which supplies conversions, subscriptions and publication dispatch; they must not also derive derive_more::From.
 
@@ -40,3 +40,8 @@ At capacity 1024, adding an estimated 32 bytes per slot gives:
 | Web root (both sets) | 1,966,080 |
 
 These are channel storage estimates derived from measured envelope sizes, not process RSS measurements. Slot overhead remains approximate; heap allocations owned by payloads are excluded. All three totals remain within 25% of the design estimates.
+
+## Follow-ups
+
+- C14 may add an exhaustiveness check that every workspace type deriving `Event` appears in an `EventSet` or a typed subscription.
+- `PlayerConfig` may gain per-set channel capacities when one fixed capacity for every topic no longer fits measured memory and lag requirements. Today all topics use `DEFAULT_EVENT_BUS_CAPACITY`.

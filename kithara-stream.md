@@ -129,6 +129,9 @@ releases the command's claim — the HLS segment slot and the non-`Clone` `Asset
 in it — so a dropped closure strands a `<canonical>.tmp` that no one will ever write.
 Imperative `execute`/`batch` commands carry no claim: their oneshot is the completion signal.
 
+This crate also owns the downloader vocabulary published on those peer scopes:
+`DownloaderEvent`, `RequestId`, `RequestMethod`, `RequestPriority`, and `CancelReason`.
+
 Scheduling routes each queued command into a 2×2 priority slot map keyed by
 `(peer.priority(), command priority)`; the urgent slots (`High` peer or command)
 drain fully before the demand slots each loop pass. A command's stamped priority
@@ -168,4 +171,3 @@ The downloader run loop also drives the controller's coalesced tick slots and ne
 `min_switch_interval` deadline inside `Registry::tick`. ABR does not spawn a second
 worker or use an ambient runtime; its readiness participates in the same
 cancellation-safe polling boundary as peer and registration readiness.
-

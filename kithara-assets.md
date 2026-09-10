@@ -5,6 +5,8 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 ## Storage backend
 
+`kithara-assets` owns `AssetEvent` and `EvictReason`, the public event vocabulary for cache commits, failures, and evictions.
+
 Capabilities come from the base store and gate every decorator per call:
 `DiskAssetStore` reports `Capabilities::all()`, `MemAssetStore` only
 `CACHE | PROCESSING`. Eviction and lease/pin logic are therefore inert on a

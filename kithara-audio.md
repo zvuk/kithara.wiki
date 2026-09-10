@@ -24,6 +24,9 @@ Four contexts touch one track.
 
 Do not re-derive these; each is owned by the named crate's wiki page.
 
+- `kithara-audio` owns the public audio and decoder event vocabulary. Decoder
+  events carry `kithara-stream`'s canonical `AudioCodec` and `ContainerFormat`
+  values directly; there is no decoder-specific media-type mirror.
 - [`kithara-warp`](kithara-warp) owns beat maps, session
   coordinates, and the synchronization protocol. This crate publishes decoded
   signal facts only: it never advances a `WarpMap`, reports map progress, or
@@ -370,4 +373,3 @@ an unknown or equal rate. Backend choice is a typed config decision, never a
 runtime fallback chain. Output capacity is a correctness invariant, not a knob:
 the backend reports `output_frames_for_input` in the ceil frame domain and the
 adapter sizes buffers from that.
-

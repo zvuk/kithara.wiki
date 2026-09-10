@@ -47,6 +47,7 @@ Dual-track EWMA — fast (2 s half-life) and slow (10 s half-life); estimate = `
 
 ## Ownership
 
+- `kithara-abr` owns the public ABR event and value vocabulary: `AbrEvent`, `AbrMode`, `AbrProgressSnapshot`, `AbrReason`, `BandwidthSource`, `BoundsError`, `VariantDuration`, `VariantIndex`, and `VariantInfo`.
 - Variants live on the peer (`Abr::variants()`), never in `AbrState`; they reach the decision through `AbrView`. `AbrState` owns only runtime control: current index, mode, lock count, escape flag, bandwidth cap, last-switch timestamp, pending slot.
 - `Abr::cancel()` is mandatory and returns the protocol track/source token. The controller observes this token but never cancels it; HLS returns its stream token and File returns its source token.
 - `AbrHandle::set_mode` validates `Manual(idx)` against the peer's live variant list and returns `AbrError::VariantOutOfBounds`; `AbrState::set_mode` does not validate.

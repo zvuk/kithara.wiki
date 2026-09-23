@@ -30,6 +30,7 @@ Architecture and cross-file contracts belong to the owning crate. Each page reco
 - [kithara-queue](kithara-queue)
 - [kithara-record](kithara-record)
 - [kithara-resampler](kithara-resampler)
+- [kithara-ring](kithara-ring)
 - [kithara-signal](kithara-signal)
 - [kithara-storage](kithara-storage)
 - [kithara-stream](kithara-stream)

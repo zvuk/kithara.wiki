@@ -1,6 +1,6 @@
 # kithara-bufpool
 
-Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-bufpool). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-bufpool/README.md) · [All crates](Crates).
+Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341) and [PR #428](https://github.com/zvuk/kithara/pull/428) (ring section), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-bufpool). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-bufpool/README.md) · [All crates](Crates).
 
 
 ## Ownership
@@ -92,9 +92,15 @@ region-wide reclaim. `ByteBuffer::normalize` instead clears and normalizes the
 held allocation in place. It applies the same retained-capacity policy as guard
 return and lets long-lived scratch reuse one bounded allocation.
 
-`BufferRing<B>` is an owning FIFO view over one already-sized buffer. It never
-grows or shifts retained values; failed pushes and pops leave both sides
-unchanged, and `into_inner` returns the original pool guard to its owner.
+`PoolRegion::ring::<K>(capacity)` builds a cross-thread SPSC ring on one
+pooled buffer through [kithara-ring](kithara-ring). The slots are acquired with
+`get_with_len`, so they count against the slot's `max_share` and the region's
+`OverallBudget` like any other checked-out guard, and acquisition fails with
+the usual budget errors instead of allocating past them. The buffer returns to
+its slot only when both halves have dropped. Zero capacity is refused with
+`PoolError::EmptyRing`. Rings that move decoded PCM between threads (analysis
+ingress, broadcast, live recording) take their slots this way; a heap-backed
+`ringbuf` ring bypasses the budget.
 
 `stats()` reports the shared region budget. `pool_stats::<K>()` reports reuse for
 one registered generic slot; built-in hot-path keys compile out counter updates.

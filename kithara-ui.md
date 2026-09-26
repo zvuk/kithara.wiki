@@ -1,6 +1,6 @@
 # kithara-ui
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ui). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ui/README.md) · [All crates](Crates).
+Contract reviewed from [PR #445](https://github.com/zvuk/kithara/pull/445), [source revision `e07c17b42`](https://github.com/zvuk/kithara/tree/e07c17b42/crates/kithara-ui). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/e07c17b42/crates/kithara-ui/README.md) · [All crates](Crates).
 
 What the code cannot say for itself. An entry belongs here only when it is
 neither expressed by the shape of the code nor pinned by a test: an upstream
@@ -9,11 +9,17 @@ single file owns. Everything else is in the code, and the code is the contract.
 
 ## Boundaries
 
-- `doc/` - serde document types and validation. `render/` - the iced host and
-  skin resolution. `draw/` - the toolkit-neutral command list, its builder, the
-  backend trait, and replay. `solve/` - the neutral layout vocabulary and
-  distribution shared by both hosts. `text/` - shaping through Parley.
-  `backends/` - one module per rasteriser.
+- `doc/` - serde document types and validation. `render/` - the iced and
+  Masonry hosts and skin resolution. `solve/` - the neutral layout vocabulary
+  and distribution shared by both hosts. `backends/` - one module per
+  rasteriser.
+- The mechanisms both hosts share are leaf crates this one composes: the
+  neutral picture is [kithara-ui-draw](kithara-ui-draw)'s, shaping is
+  [kithara-ui-shaping](kithara-ui-shaping)'s, event recognition is
+  [kithara-ui-input](kithara-ui-input)'s, Lottie emission is
+  [kithara-ui-lottie](kithara-ui-lottie)'s, and photographing and comparing page
+  sets is [kithara-ui-capture](kithara-ui-capture)'s, which this crate reaches
+  only under its `capture` feature.
 - `render::document` owns the compiled-document walk; a host owns only its
   toolkit tree, measurement, placement, paint replay, and event delivery. A host
   never re-walks the compiled document and never retains a parallel layout tree.
@@ -54,21 +60,6 @@ otherwise look arbitrary, and none of them can be read off our own sources.
   `tracing::warn!` naming the issue. That warning is the whole mitigation:
   replacing the clip, narrowing text to outline-only faces, or routing colour
   text around the clip would each invent a local rendering contract.
-- **Parley 0.6, Vello 0.6, and the iced outline path share one skrifa 0.37
-  instance,** so positioned glyph data crosses between shaping and rendering.
-  Direct skrifa use belongs only to the iced outline adapter, because Parley
-  does not expose glyph outlines.
-- **Fontique 0.6.0 finds no CJK fallback on macOS.**
-  `fontique-0.6.0/src/backend/coretext.rs` asks CoreText for a fallback, gets
-  `PingFang SC`, then looks that family up in its own scanned name map, which
-  does not contain it; `fallback()` returns `None`. A Han or Japanese title
-  therefore shapes to `.notdef` there. Measured on an Apple/CoreText host over
-  519 families, Hebrew, Arabic, Korean, Thai, and Devanagari all resolve. Do not
-  select a face ourselves when Fontique declines: that would hide the upstream
-  defect behind a private path.
-- **The embedded faces do not cover the same scripts.** Inter and JetBrains Mono
-  carry Latin, Cyrillic, and Greek; Space Grotesk is Latin-only. Because the
-  shipped skins spend the Display family on titles, `TextResources::new`
-  registers Inter as the collection fallback for Cyrillic and Greek. Greek is
-  registered against a measurement, not an assumption, and a test holds it.
-
+- Text dependency constraints — the shared skrifa instance, the Fontique CJK
+  fallback defect on macOS, and embedded face coverage — belong to
+  [kithara-ui-shaping](kithara-ui-shaping).

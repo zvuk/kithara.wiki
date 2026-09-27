@@ -15,6 +15,7 @@ Architecture and cross-file contracts belong to the owning crate. Each page reco
 - [kithara-decode](kithara-decode)
 - [kithara-devtools](kithara-devtools)
 - [kithara-drm](kithara-drm)
+- [kithara-dsp](kithara-dsp)
 - [kithara-encode](kithara-encode)
 - [kithara-events](kithara-events)
 - [kithara-ffi](kithara-ffi)

@@ -1,6 +1,6 @@
 # kithara-derive
 
-Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-derive). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-derive/README.md) · [All crates](Crates).
+Documentation reviewed from [PR #495](https://github.com/zvuk/kithara/pull/495), [source revision `284029bac`](https://github.com/zvuk/kithara/tree/284029bace3b221015c903905c975823fa2d5b37/crates/kithara-derive). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/284029bace3b221015c903905c975823fa2d5b37/crates/kithara-derive/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -43,6 +43,9 @@ key.
 - A field already of type `Option<T>` stays `Option<T>`, so a document names the
   value bare. An absent key is the only way to leave the caller's value
   standing: a patch cannot clear a field back to `None`.
+- A key a document names must carry a value. `null` is refused for every key,
+  required or optional, rather than read as "leave it alone" or as "clear it":
+  the only way to keep a value is to leave the key out.
 - `#[patch(nested)]` makes the patch field `<T>Patch` and the merge recurse.
   Nesting is declared, not inferred, so a document's shape is readable from the
   configuration alone.
@@ -69,7 +72,10 @@ declares that its merge can refuse, and `apply` returns `Result<(),
   the fallible constructor included. The merge builds a whole candidate beside
   the caller's value, puts it through that gate, and commits only a judged one,
   so a refused document leaves the caller holding exactly what it had. The
-  refusal reaches the patch error as `Invalid`.
+  refusal reaches the patch error as `Invalid`. The `apply_update` that
+  `#[config(update)]` generates stages each runtime update through the same
+  gate and returns its error directly, so an update is committed whole or not
+  at all.
 - `#[patch(nested, fallible)]` on a field says the nested configuration judges
   itself. Its refusal reaches the parent under a variant named after the field,
   and the error `Display`s as `"<key>: <what the child said>"`, so a nested

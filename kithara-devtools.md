@@ -1,12 +1,12 @@
 # kithara-devtools
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-devtools). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-devtools/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `2a75c6e1d`](https://github.com/zvuk/kithara/tree/2a75c6e1df21b1512dd4ede0e5473955e55f36fb/crates/kithara-devtools). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/2a75c6e1df21b1512dd4ede0e5473955e55f36fb/crates/kithara-devtools/README.md) · [All crates](Crates).
 
 Owning-crate contracts for the reusable, project-agnostic xtask command core.
-[`README.md`](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-devtools/README.md) is the overview. Command names, flags, and output
+[`README.md`](https://github.com/zvuk/kithara/blob/2a75c6e1df21b1512dd4ede0e5473955e55f36fb/crates/kithara-devtools/README.md) is the overview. Command names, flags, and output
 contracts belong to the root `justfile`, `.config/just/`, and
-[`../../docs/guides/tooling.md`](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/docs/guides/tooling.md); repo-wide rules
-belong to [`../../AGENTS.md`](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/AGENTS.md). This file owns only what neither
+[`../../docs/guides/tooling.md`](https://github.com/zvuk/kithara/blob/2a75c6e1df21b1512dd4ede0e5473955e55f36fb/docs/guides/tooling.md); repo-wide rules
+belong to [`../../AGENTS.md`](https://github.com/zvuk/kithara/blob/2a75c6e1df21b1512dd4ede0e5473955e55f36fb/AGENTS.md). This file owns only what neither
 the code nor a test already states.
 
 ## Ctx lifecycle
@@ -14,7 +14,7 @@ the code nor a test already states.
 `Ctx::load` and `Ctx::load_from_manifest` resolve the workspace root once via
 `cargo metadata --no-deps`, parse the project and similarity configs, and retain
 the metadata. `Ctx::new` builds a metadata-less context: a command reaching
-`ctx.metadata()` there gets a typed error instead of a second shell-out to cargo.
+`ctx.metadata()` there gets an error instead of a second shell-out to cargo.
 Commands take `&Ctx` and must not re-resolve the root or re-parse config. The one
 sanctioned exception is `common::walker` — the scoped walkers reload
 `ProjectConfig` themselves because the lint namespaces run without a `Ctx`.
@@ -182,11 +182,14 @@ a host-local S3-compatible backend for compiler artifacts. The backend is
 provisioned through `just ci cache`; its Compose service is pinned by
 `.config/ci-pins.toml` and keeps credentials outside the repository.
 
-Each trust class has a separate bucket and writer credential. The service binds
-only to host loopback and the CI Docker network. A hard quota and seven-day
+Each trust scope has a separate bucket and writer credential. The service binds
+only to host loopback and the CI Docker network. A hard quota and per-layer
 expiry constrain retained artifacts; quota exhaustion rejects new writes rather
-than evicting old entries. This backend shares compilation outputs only: Cargo
-target reuse and final binary linking remain separate concerns.
+than evicting old entries. The compiler cache expires within a day: it churns
+with every commit, and a miss costs one compilation. The same bucket holds the
+content-keyed target and source snapshots, which live longer because an object
+a lock file still names is still the right answer. Their prefixes must not
+overlap, since MinIO applies the earliest matching expiry.
 
 ## Stress run ownership
 
@@ -309,6 +312,20 @@ assessment never reuses evidence from another profile or scope. Proc-macro outpu
 is not expanded, similarity never proves substitutability, and the caveats must be
 checked before refactoring.
 
+The same run owns the parallel-chain stage, the evidence behind the `AGENTS.md`
+fallback rule: a fork whose two sides walk alike chains of the workspace's own
+functions means one job has two execution paths. Calls resolve from source alone
+(paths, imports, lexically scoped receiver and field types followed through
+`Deref`, trait objects up to a target bound), so an unresolved call cuts a chain
+instead of inventing an edge. A type is known by its name within its crate, so two
+types of one name in one crate share methods. The coverage list of private
+functions that no resolved call reaches keeps the blind spots visible;
+`macro_rules!` bodies and derive output stay unexpanded, and `#[test]` functions
+and `#[cfg(test)]` items are skipped in every profile. The thresholds are code
+defaults and the repository adds no `[chains]` table, so the defaults stay the only
+source. A row is a candidate, not a verdict: what selects each side decides whether
+it is a fallback or two domain paths.
+
 ## Quality Lab ownership
 
 `quality lab` owns heavyweight external analysis that must stay outside the fast
@@ -379,12 +396,13 @@ the adapter is retired.
 ## Feature gating and public API surface
 
 `lint` and `viz` are default-on cargo features gating the syn-heavy command
-modules. Gates live only at the `lib.rs` module-declaration, enum-variant, and
-match-arm sites — never as an inline cfg inside a logic file. `syn` and
-`proc-macro2` stay non-optional because `common` uses them unconditionally; `lint`
-additionally turns on the optional `quote` dependency. The features gate the check
-modules, not the AST stack.
+modules. Gates live only at declaration sites — module declarations in `lib.rs`,
+the `CoreCommand` imports, variants, and match arms in `command.rs`, and test-only
+constants in `consts.rs` — never as an inline cfg inside a logic file. `syn`,
+`proc-macro2`, and `quote` stay non-optional because ungated modules use them
+(`common` and `similarity`), so neither feature enables a dependency. The features
+gate the check modules, not the AST stack.
 
 `common` is intentionally public so a consumer can build custom checks on the
-shared infrastructure; internal helpers stay `pub(crate)`, as do all `viz` modules
-except `viz::trace`.
+shared infrastructure; internal helpers stay `pub(crate)`, and `viz` exposes only
+`viz::trace`.

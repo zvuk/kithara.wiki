@@ -46,4 +46,5 @@ Architecture and cross-file contracts belong to the owning crate. Each page reco
 - [kithara-ui-lottie](kithara-ui-lottie)
 - [kithara-ui-shaping](kithara-ui-shaping)
 - [kithara-warp](kithara-warp)
+- [kithara-waveform](kithara-waveform)
 - [kithara-worker](kithara-worker)

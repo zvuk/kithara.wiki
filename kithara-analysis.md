@@ -1,6 +1,6 @@
 # kithara-analysis
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-analysis). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-analysis/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvuk/kithara/tree/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-analysis). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-analysis/README.md) · [All crates](Crates).
 
 Contracts and invariants for progressive source-signal analysis. The README owns
 the overview, features, and type inventory.
@@ -14,10 +14,12 @@ lifecycle, source readiness, seek/session state, and source discontinuity
 publication remain in `kithara-audio`; playback scheduling and effects remain in
 `kithara-play`; map/synchronization semantics remain in `kithara-warp`.
 
-The crate owns analysis state, scheduling, waveform/beat DSP, and pure versioned
-bytes. It does not own `AssetStore` I/O, cache-key policy, or eviction: the
-application persists and reads the composite `TrackAnalysis` bytes through the
-caller-owned `Vec<u8>` writer.
+The crate owns analysis state, scheduling, the beat runs, detector windows
+and grid cleanup around a [kithara-beat](kithara-beat) detector, and pure
+versioned bytes; the waveform model, its codec and its analyzer belong to
+[kithara-waveform](kithara-waveform). It does not own `AssetStore` I/O,
+cache-key policy, or eviction: the application persists and reads the
+composite `TrackAnalysis` bytes through the caller-owned `Vec<u8>` writer.
 
 `BeatArtifact` is identity-free detector output, not a live beat grid. The only
 live grid contract is `kithara-warp::BeatGrid`, whose owning Track/Player
@@ -64,9 +66,10 @@ stored beat results. The rate axis is named when the pass opens, not discovered
 from the first chunk: `AnalysisWorker::analyze` takes it, the caller opens its
 reader onto the same one, and a range on another axis is refused rather than
 redefining what a frame number means. Analyzers are built lazily by whichever
-range arrives first, so a pass that covers nothing allocates nothing. A checked
-scratch-allocation failure ends that pass and closes its result channel without
-publishing a value. A slot that fails closes itself alone, releasing what it
+range arrives first, so a pass that covers nothing allocates nothing. An
+analyzer set that cannot be built — an `AnalyzerError`, when the waveform FFT
+cannot be set up or its spectrum does not fit the region — ends that pass and
+closes its result channel without publishing a value. A slot that fails closes itself alone, releasing what it
 held, and the pass reads on with that artifact absent from what it publishes.
 
 `Coverage` is the canonical record of which source ranges a pass has observed,
@@ -113,7 +116,8 @@ has already decoded, so a playing track is not decoded a second time.
 costs no lookup and two producers never contend; a track with no open pass has
 no handle at all.
 
-`offer` downmixes to mono by the channel mean and copies into a bounded transport
+`offer` downmixes to mono by the channel mean (`kithara_dsp::downmix`, 256
+frames at a time through a stack buffer) and copies into a bounded transport
 allocated when the pass opens: a sample ring plus a ring of `(start, frames)`
 descriptors. It never blocks, never allocates, and never retains the caller's
 buffer, so the caller may recycle its buffer as soon as it returns. A range that
@@ -203,7 +207,8 @@ against a 120-second budget.
 
 **Feature seams.** There is no single `analysis` feature. Artifact types are
 unconditional because analysis and cache keys use them even when a pass is
-absent. `analysis-waveform` gates the `realfft` analyzer and `with_waveform`;
+absent. `analysis-waveform` gates the waveform analyzer (`kithara-waveform`'s
+`dsp`) and `with_waveform`;
 `analysis-beat` gates the beat path. Without `analysis-beat`, `with_beat()` is a
 compile-time no-op and `is_empty()` is the runtime signal. `beat-backend` is the
 derived feature every detector backend enables, so code that only asks whether
@@ -213,9 +218,12 @@ uses, and the beat fingerprint tag derives from it.
 
 ## Waveform
 
-Waveform DSP is synchronous and turns decoded PCM into a `Waveform` for display.
-It owns no async, I/O, cancellation, or colour types; those belong to consumers.
-Tunables live in `AnalysisParams`.
+The waveform model, its codec and its analyzer belong to
+[kithara-waveform](kithara-waveform). A pass built `with_waveform(buckets)`
+runs one `WaveformAnalyzer` from `AnalysisParams::default()` on the pass's
+rate axis, and every snapshot carries at most `buckets` buckets. The
+waveform tag of `AnalysisFingerprint` varies only with that ceiling: a pass
+never moves the parameters from their defaults.
 
 - Analysis runs on the decoded source signal, never post-EQ, post-timestretch,
   or post-resample output. Playback-rate and mixer transforms only remap the
@@ -223,26 +231,12 @@ Tunables live in `AnalysisParams`.
 - The optional `AudioObserver` sees playback decoder output before effects. Its
   `AudioChunk::meta.spec` is authoritative and may reflect decoder-side sample
   rate conversion; source-rate offline analysis does not consume this feed.
-- `Bucket { low, mid, high }` holds three independent band heights, normalized
-  on one shared `[0, 1]` scale. All-zero is silence, never `NaN`.
-- `WaveformAnalyzer::push` is position-addressed: it scatters a source block
-  into every touched window and reduces a window only once its own frame set is
-  complete. Blocks may arrive out of order, overlap, or repeat. Waiting windows
-  are capped; evicting one leaves that span uncovered rather than publishing a
-  half-silent window.
-- Buckets use normalized track position `[0, 1]`, never wall-clock seconds.
-  `bucketize` is the sole mapping and always returns exactly the requested count.
-  `snapshot` spreads buckets over the known extent, or the highest reduced
-  window while the extent is unknown, without consuming the pass.
-- Crossovers map to FFT bins using the track sample rate. Each Hann window sums
-  low/mid/high energy density (DC zeroed), hops by `fft_size / 4`, keeps the
-  component-wise loudest window per bucket, applies `sqrt` and `band_gain`, and
-  divides all bands by one shared maximum so the loudness tilt survives.
 
 ## Blob codec
 
-`Waveform`, `BeatArtifact`, and composite `TrackAnalysis` use the crate-internal,
-domain-agnostic `blob` module for versioned little-endian bytes. `Blob` owns an
+`BeatArtifact` and the composite `TrackAnalysis` implement `kithara-blob`'s
+versioned little-endian framing in the crate's `blob` module; `Waveform`
+implements it in [kithara-waveform](kithara-waveform). `Blob` owns an
 artifact frame — `u32` `Blob::VERSION` then body — while each artifact implements
 its body. A decode cursor must consume exactly its bytes; trailing data is
 corruption.

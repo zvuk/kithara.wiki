@@ -1,6 +1,6 @@
 # kithara-beat
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-beat). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-beat/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvuk/kithara/tree/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-beat). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-beat/README.md) · [All crates](Crates).
 
 
 ## Contract
@@ -19,12 +19,13 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 ## Backends
 
 `nn` is the neural pipeline below; one `embed-*-model` feature adds the bundled weights and
-implies it. `dsp` is `SpectralBeats`: `realfft`, no `rten` and no model data, so it compiles for
-`wasm32`, and it reports beats and never downbeats. Neither feature implies the other.
+implies it. `dsp` is `SpectralBeats`: its spectrum and autocorrelation come from `kithara-dsp`,
+no `rten` and no model data, so it compiles for `wasm32`, and it reports beats and never
+downbeats. Neither feature implies the other.
 
 `SpectralBeats::new` takes the `Tempo` it searches, a band and a prior inside it in BPM,
 `48..=185` around `120` by default; anything else is `TempoError`. The neural pipeline has no
-tempo policy.
+tempo policy. An FFT the backend cannot set up is `BeatDetectError::Init`.
 
 ## Pipeline
 

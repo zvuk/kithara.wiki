@@ -1,10 +1,12 @@
 # kithara-dsp
 
-Documentation reviewed from [source revision `4ba0bb5bc`](https://github.com/zvuk/kithara/tree/4ba0bb5bcb6b0562aca91fa77d3ea8af941808b8/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4ba0bb5bcb6b0562aca91fa77d3ea8af941808b8/crates/kithara-dsp/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvuk/kithara/tree/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-dsp/README.md) · [All crates](Crates).
 
-Vector DSP kernels over planar `f32` slices (layout, sanitize, biquad cascades
-and window interpolation), plus the one import path for firewheel's fade, mix
-and smoothing helpers and for the `biquad` crate's filter designs.
+Vector DSP kernels over planar `f32` slices (layout, sanitize, downmix, biquad
+cascades, window interpolation, the real FFT with bin magnitude and phase,
+autocorrelation and the sum of squares), plus the one import path for
+firewheel's fade, mix and smoothing helpers and for the `biquad` crate's
+filter designs.
 
 ## Purpose
 
@@ -12,6 +14,13 @@ Layout and sanitize loops used to live inline in `kithara-signal` and
 `kithara-decode`, on the scalar path or on `fast-interleave`. `kithara-dsp`
 owns them as free functions whose backend the build target picks, so a hot
 loop is vectorised once and every consumer gets the same bits.
+
+The offline analyzers followed the same pattern: `kithara-beat` and
+`kithara-waveform` each planned their own `realfft` transform and built their
+own Hann table, and `kithara-waveform`, `kithara-analysis`'s producer and its
+beat analyzer each averaged channels in their own loop. They now take the
+spectrum from `spectrum::Fft` and the mono mix from `downmix`, so one length
+contract, one window and one downmix serve every analyzer.
 
 ## Public surface
 
@@ -57,9 +66,53 @@ loop is vectorised once and every consumer gets the same bits.
   `frames` frames, then holding `to`. Offsets, the rest of a ramp and a block
   of positions come from the closed form, so a split block advances like one
   block and the ramp lands on `to` exactly.
-- Nothing panics, and only `filter::Biquad::new` allocates: the crate is
-  `#![forbid(unsafe_code)]` and denies `clippy::indexing_slicing`,
-  `clippy::arithmetic_side_effects` and `clippy::panic`.
+- `downmix(interleaved, channels, mono)` averages each whole interleaved
+  frame into one mono sample and returns the frames written: the whole
+  frames both slices hold. One channel copies, two run the pair kernel
+  `(l + r) · 0.5`, and more sum the frame in channel order and multiply by
+  `1/N`; every path writes the bits of that scalar formula.
+- `sum_squares(samples)` reduces a slice to `Σx²`; an empty slice is `+0.0`,
+  and the result stays within `N·ε·Σx²` of the `f64` sum.
+- `spectrum::FftLen` is a length `f·2ⁿ` with `f ∈ {1, 3, 5, 15}` and
+  `n ≥ 4`. `FftLen::new` is `const` and refuses any other length with
+  `SpectrumError::Length`; `bins()` is `N/2 + 1`.
+- `spectrum::Fft::new(len)` plans the transform and a symmetric Hann table
+  (denominator `N − 1`). `spectrum(pools)` builds a `Spectrum` — `bins()`
+  real and imaginary parts and the frame buffer the transform works in —
+  whose sample planes come from the caller's `kithara-bufpool` region,
+  `PoolError` when they do not fit; off Apple it also allocates realfft's
+  complex output and scratch.
+  `forward(frame, spectrum)` windows the frame, zero-pads one shorter
+  than `N` and writes bins `0..=N/2` unscaled on every backend; the DC and
+  Nyquist bins have an imaginary part of exactly `0.0`. A frame longer than
+  `N`, or a `Spectrum` of another length, is `SpectrumError::Shape`. `Fft`
+  is `Send + Sync`: one transform serves concurrent calls, each with its own
+  `Spectrum`.
+- `spectrum::magnitude(re, im, output)` writes `√(re² + im²)` per bin,
+  within 2 ε of `hypot`; unlike `hypot` it overflows once `|re|` or `|im|`
+  exceeds `1.8e19`, far above any audio bin. `spectrum::phase` writes
+  `atan2(im, re)` within `1e-6` rad, and `phase(+0, +0)` is `+0`. Both
+  handle the bins all three slices hold, return their count, and run one
+  `fearless_simd` kernel on every platform, so a bin's value depends on the
+  bin alone.
+- `spectrum::Autocorrelation::new(len, pools)` takes its zero padding
+  (`2N − 1` samples) once from the caller's region, `PoolError` when it does
+  not fit. `process(frame, output)` writes lags `0..N` of the first `N`
+  samples of the frame, zero-extended, each divided by its `N − lag`
+  products (the unbiased estimate), as many as `output` holds.
+- The FFT, the bin kernels and the autocorrelation compile only with the
+  `spectrum` feature, off by default. Decode, effects, host, play, signal,
+  resampler and warp depend on the crate and run no analysis, so they build
+  no FFT. `FftLen` and `SpectrumError` are always available:
+  `kithara-waveform` names the length in parameters it serves without its
+  analyzer. `kithara-beat` and `kithara-waveform` turn the feature on with
+  their `dsp`.
+- Nothing panics, and only `filter::Biquad::new`, `spectrum::Fft::new` and,
+  off Apple, `Fft::spectrum` allocate; `Fft::spectrum` takes its sample
+  planes, and `spectrum::Autocorrelation::new` its padding, from the caller's
+  region. The crate is `#![forbid(unsafe_code)]`
+  and denies `clippy::indexing_slicing`, `clippy::arithmetic_side_effects`
+  and `clippy::panic`.
 
 ## Backends
 
@@ -74,6 +127,12 @@ Backends are private modules chosen by `cfg`; callers never name one.
 | biquad cascade | vDSP `biquadm` through `kithara-apple` | `fearless_simd` direct form I, channels across lanes | same |
 | interpolation | vDSP `vlint`/`vqint` (linear, quadratic); scalar kernel (Hermite, Watte) | scalar kernel | scalar kernel |
 | peak (silence rule) | vDSP `maxmgv` | `fearless_simd` | `fearless_simd` |
+| real FFT | vDSP `DFT_zrop` through `kithara-apple`, the frame split into even and odd samples in 64-byte-aligned pool planes | `realfft` even-length transform planned with `rustfft` | same |
+| window | vDSP `vmul` | `fearless_simd` | same |
+| bin magnitude, bin phase | `fearless_simd` (NEON); phase through a polynomial `atan2` | same | same |
+| autocorrelation | vDSP `conv` | `fearless_simd` dot product per lag | same |
+| sum of squares | vDSP `svesq` | `fearless_simd` | same |
+| downmix | 2 channels: vDSP `vasm`; 1: copy; 3+: scalar sum × `1/N` | 2 channels: `fearless_simd`; 1 and 3+ as on Apple | same |
 
 On x86 the SIMD level is detected once per process; elsewhere it is fixed at
 compile time. The crate's unit tests run every pair backend (portable at the
@@ -103,6 +162,46 @@ saves. The kernel evaluates in `f64` and rounds to `f32` once: evaluated in
 `f32`, Hermite on a window whose neighbours change sign overshot the peak by
 more than 4 ulp.
 
+**Why `FftLen` is vDSP's length set on every target:** `vDSP_DFT_zrop` runs
+only `f·2ⁿ`. A length only the portable path accepted would build and pass
+on Linux and fail at construction on Apple, so both backends take the same
+set. Every such length is even, so the portable path always takes realfft's
+even-length transform.
+
+**Why the portable FFT is planned through `rustfft::FftPlanner`:**
+`RealFftPlanner` hands out `std::sync::Arc`, which the arch check
+`platform_layer_hygiene` denies outside `kithara-platform`. A
+`RealToComplexEven` built from an `FftPlanner` is held by value.
+
+**Why the spectrum's sample planes come from the caller's region:** analysis
+runs inside the caller's `kithara-bufpool` budget, and the
+`perf.prefer-primitive-pool` rule steers `f32` scratch into the pool. The
+pool holds no `Complex<f32>`, so off Apple realfft's complex output and
+scratch are allocated with the `Spectrum`, once per spectrum. vDSP's
+real DFT also refuses planes off a 64-byte boundary (`RealDft::ALIGN` in
+`kithara-apple`), so on Apple the pool planes carry slack, vDSP works in
+their aligned windows, and the bins are then copied into the `Spectrum`:
+the result is a function of the frame alone, wherever the planes sit.
+
+**Why the Apple FFT is vDSP:** on an Apple M3 Pro at `opt-level = "z"` the
+`kernels` bench measures `Fft::forward` at 1.31/2.91/4.00 µs for
+1024/3072/4096 points, against 1.89/5.54/7.23 µs for the same windowed frame
+through realfft.
+
+**Why magnitude and phase run one portable kernel on Apple too:** vDSP
+`zvabs` rounds its last elements by output address, so the same bins in
+another pool buffer gave other bits, and `zvphas`'s vector path breaks the
+`atan2` contract at zero-magnitude bins, whose phase feeds beat's novelty.
+The SDK promises placement independence for no vDSP routine; the portable
+`√(mul_add)` and polynomial `atan2` have it by construction and give the
+same bits on every target. On the same machine they take 1.21 µs and
+1.90 µs per 1024 bins.
+
+**Why a downmix above two channels stays scalar:** a vector sum adds the
+channels in another order and moves the low bits. Offline analysis gains
+nothing there, and the scalar formula keeps the output bit-identical to the
+code it replaced.
+
 ### wasm `+simd128` minimum browsers
 
 Safari / iOS 16.4, Chrome 91, Firefox 89. `.cargo/config.toml` sets
@@ -118,6 +217,12 @@ channel count allocates. `kithara-decode` sanitizes resampled planes.
 `kithara-resampler`'s Glide backend filters through `filter::Biquad`,
 interpolates through `interp::interpolate` and places its positions with
 `interp::RateRamp`.
+
+`kithara-beat`'s spectral detector reads its novelty from `spectrum::Fft`,
+`magnitude` and `phase` and its tempo period from
+`spectrum::Autocorrelation`. `kithara-waveform` sums band energy with
+`sum_squares` over the bins of an `Fft`; it, `kithara-analysis`'s producer
+and its beat analyzer downmix through `downmix`.
 
 ## Facade over firewheel
 

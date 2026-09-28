@@ -1,6 +1,6 @@
 # kithara-resampler
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-resampler). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-resampler/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `4ba0bb5bc`](https://github.com/zvuk/kithara/tree/4ba0bb5bcb6b0562aca91fa77d3ea8af941808b8/crates/kithara-resampler). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4ba0bb5bcb6b0562aca91fa77d3ea8af941808b8/crates/kithara-resampler/README.md) · [All crates](Crates).
 
 Detailed contracts and invariants for the kithara-resampler crate; the README
 is the overview.
@@ -90,10 +90,11 @@ consumes. `ResamplerOptions` holds the numeric tunables — `max_ratio_adjustmen
 8.0, `passthrough_tolerance` 0.0001, `chunk_size` 4096 — and its `Default` goes
 through the builder, so overriding one keeps the other defaults.
 
-`Resample<S>` carries `target_sample_rate`, quality and options with a placement
-scope `S` (`Unit<B>` or `Decode<B>`), keeping the backend in the type at the call
-site. `MonoStream<B>` / `MonoStreamConfig<B, S>` are the pooled single-channel
-streaming adapter used by beat analysis in `kithara-analysis`.
+On the decode side, `kithara-decode`'s `DecoderResamplerConfig<B>` carries the
+backend value, `target_sample_rate`, options and quality, keeping the backend in
+the type at the call site. `MonoStream<B>` / `MonoStreamConfig<B, S>` are the
+pooled single-channel streaming adapter used by beat analysis in
+`kithara-analysis`.
 
 ## Built-In Backend Families
 
@@ -101,10 +102,20 @@ streaming adapter used by beat analysis in `kithara-analysis`.
   poly/sinc or FFT via `RubatoAlgorithm`.
 - `Glide` (`resample-glide`): cursor-based glide renderer advertising
   `FIXED_RATIO | VARIABLE_RATIO | RATIO_GLIDE | REALTIME_SAFE | STANDALONE`;
-  `GlideBackend::with_config` selects interpolation and anti-aliasing through
-  `GlideConfig`. The scalar path is the portable baseline; on Apple targets the
-  `apple-accelerate` feature swaps in `kithara-apple::accelerate` for copy,
-  interpolation, and biquad filtering.
+  `GlideBackend::with_config` selects the interpolation
+  (`kithara_dsp::interp::Interpolation`: linear, quadratic, Hermite, Watte)
+  and anti-aliasing through `GlideConfig`. Filtering, interpolation and read
+  positions run on `kithara-dsp`, which picks Accelerate on Apple and
+  `fearless_simd` elsewhere; Glide has no platform feature of its own.
+  - Positions follow `interp::RateRamp` in closed form: a glide lands on its
+    target ratio exactly and the cursor carries between blocks in `f64`.
+  - The anti-alias low-pass (RBJ from the `biquad` crate, Q 0.7071, cutoff
+    `0.9·sr / (2·max(1, ratio))`) runs on every block except passthrough,
+    `anti_alias = false` and a near-unity exact span. Every input frame
+    advances the filter state once, so the output does not depend on how the
+    stream is chunked; entering the filter settles it on the history frame.
+  - Hermite and Watte read one frame further ahead, so a streaming block
+    stops one input frame earlier than with linear or quadratic.
 
 ## Platform Backend Families
 

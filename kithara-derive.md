@@ -1,6 +1,6 @@
 # kithara-derive
 
-Documentation reviewed from [PR #495](https://github.com/zvuk/kithara/pull/495), [source revision `284029bac`](https://github.com/zvuk/kithara/tree/284029bace3b221015c903905c975823fa2d5b37/crates/kithara-derive). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/284029bace3b221015c903905c975823fa2d5b37/crates/kithara-derive/README.md) · [All crates](Crates).
+Documentation reviewed from [PR #500](https://github.com/zvuk/kithara/pull/500), [source revision `e4c0fa6a4`](https://github.com/zvuk/kithara/tree/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-derive). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-derive/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -35,6 +35,14 @@ whose generic-carrying fields are skipped has a type parameter no field uses and
 does not compile. Every configuration in this workspace is generic over its
 pools, its stream, or its resampler backend, and none of those is a document
 key.
+
+## Options Inside `#[config]`
+
+A configuration that derives `kithara_config::Config` keeps every facet in one
+`#[config(...)]` attribute, so `Patch` also reads the `patch(...)` group of the
+type's and of each field's `#[config(...)]`. An item spells its patch options
+once: a native `#[patch]` beside a `patch(...)` group is refused, because two
+lists of the same options could disagree.
 
 ## Field Mapping
 

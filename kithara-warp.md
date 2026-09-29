@@ -1,6 +1,6 @@
 # kithara-warp
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-warp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-warp/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `e4c0fa6a4`](https://github.com/zvuk/kithara/tree/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-warp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-warp/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -46,7 +46,7 @@ contracts for the later actuator integration.
 
 ## Configuration
 
-`WarpConfig` is built with `bon`, uses `fieldwork` for read access, and carries
+`WarpConfig` derives `kithara_config::Config` for its builder and read access, and carries
 the shared `StretchControls` owned by the resident identity `Warp<S>`. On
 native targets it also carries backend preparation, source-block, smoothing,
 and optional render-quantum settings expressed in frames. The identity

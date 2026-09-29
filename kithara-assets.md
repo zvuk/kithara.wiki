@@ -1,6 +1,6 @@
 # kithara-assets
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-assets). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-assets/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `b22a87c8c`](https://github.com/zvuk/kithara/tree/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-assets). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-assets/README.md) · [All crates](Crates).
 
 
 ## Storage backend
@@ -156,10 +156,16 @@ three read-only methods safe on hot paths (e.g. the HLS decoder read loop):
   forbid-blocking region (the HLS `phase_at` cascade), so readers load `arc-swap`
   snapshots and writers publish new ones. A reader racing a writer sees the state from
   a moment ago, which for "is this byte on disk yet" is indistinguishable from having
-  asked a moment ago. Reclamation follows the same split: a produce-path read can be
-  the last owner of a replaced generation, so it never drops the snapshot it loads — it
-  parks it in a bounded retire bin the write side (download and deletion paths) drains
-  and pays the frees for. Retirement must preserve the reader's no-free contract; increasing a queue capacity is not a reclamation strategy. A resource the aggregate does not know is
+  asked a moment ago. Reclamation follows the same split: a read holds only `arc-swap`
+  guards and never owns a generation, and each writer (download and deletion paths)
+  keeps what it displaced — a tree for a structural edit, a resource snapshot for a
+  range update — in a `kithara_platform::sync::Retired` list behind a mutex the produce
+  path never takes, freeing a generation once the list is its only owner. A reader that
+  overlaps a write is therefore never the last owner of what that write displaced, and
+  retention stays bounded by the generations under live guards plus the last one
+  displaced, which the next write frees. Retirement must preserve the reader's no-free
+  contract; a bin that reads fill is not a reclamation strategy, since no capacity spans
+  an unbounded read:write ratio. A resource the aggregate does not know is
   absent and gets refetched — the same verdict `is_confirmed` gives the acquire path.
   `resource_state` is the control-side inspection API and may block.
 - **Persisted** in two tiers (below), and it is the **authority on what survives a

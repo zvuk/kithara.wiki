@@ -1,6 +1,6 @@
 # kithara-platform
 
-Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-platform). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-platform/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `b22a87c8c`](https://github.com/zvuk/kithara/tree/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-platform). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-platform/README.md) · [All crates](Crates).
 
 
 ## Backend Selection
@@ -37,8 +37,16 @@ holder always runs and never parks while held, so virtual time can never advance
 held. Flash-awareness lives only in the wait primitives, and `flash::sync::{Mutex, RwLock}` are
 plain re-exports.
 
+`sync::Retired<T>` (`common/retire.rs`) is the one writer-side reclamation mechanism for `ArcSwap`
+values read on a no-free path. `swap` and `rcu` pay every reader debt on the displaced pointer
+before they return, so a displaced value owned only by the list has no reader guard and can never
+gain one; `retire` frees every such quiesced value, then holds the new one. It has no lock of its
+own: each writer keeps it behind the writer's existing serialization, which a no-free reader must
+never take. `ThreadGate`, the HLS layout frames and resident sessions, and the assets and storage
+availability snapshots all retire through it.
+
 `ThreadGate` (`common/gate.rs`) has ONE waiter. Same-thread registration performs no publication;
-a changed waiter publishes through `ArcSwap` and keeps displaced handles in a writer-only retire
+a changed waiter publishes through `ArcSwap` and keeps displaced handles in a writer-only `Retired`
 list that `signal` never touches, so signalling stays lock-free. An RT signal thread must pre-warm
 `arc_swap`'s per-thread debt node; the audio source does so in `warm_up`. Every `WaitGate` caller
 snapshots `current()` BEFORE checking its predicate, so a racing `signal` is never lost.

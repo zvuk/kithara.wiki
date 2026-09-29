@@ -1,6 +1,6 @@
 # kithara-storage
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-storage). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-storage/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `b22a87c8c`](https://github.com/zvuk/kithara/tree/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-storage). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/b22a87c8c6e82ebe50c92923e15ffd7016044565/crates/kithara-storage/README.md) · [All crates](Crates).
 
 
 ## Blocking coordination
@@ -31,7 +31,7 @@ An async writer and one or more sync readers share a resource: the downloader wr
 
 Neither driver evicts: `valid_window()` is `None`, so a published committed snapshot implies gap-free coverage of `[0, committed_len)` and `contains_range` takes a lock-free fast path.
 
-Lock-free is only half of what the produce core needs from `contains_range`: an active resource answers from the `available_snapshot` generation, `write_at` publishes a new one on every write, and a read racing that write can end up the *last* owner of the replaced generation — freeing a range tree on the audio thread (`RTSan`: unsafe-library-call in `free`). So a read never drops the snapshot it loaded: it parks the reference in the resource's retire bin, and the write side (`write_at`, `commit`/`seal`) drains the bin and pays the frees. A full bin leaks rather than freeing on the reader, which can only happen while writers are idle — exactly when no generation is being replaced.
+Lock-free is only half of what the produce core needs from `contains_range`: an active resource answers from the `available_snapshot` generation, `write_at` publishes a new one on every write, and a read racing that write must never end up the *last* owner of the replaced generation — that would free a range tree on the audio thread (`RTSan`: unsafe-library-call in `free`). So a read holds only a guard, and the write side (`write_at`, `commit`/`seal`) swaps the new generation in under the resource gate, releases the gate, and hands the displaced one to a `Retired` list that only writers lock; the list frees a generation once it is the only owner. The frees stay off the gate because the produce core takes it on the slow path of an active resource (`len` before the final length is known).
 
 Both option types are `#[non_exhaustive]` `bon` builders: `MmapOptions::for_path(path)` (then `mode` / `initial_len` / `growth_factor`) and `MemOptions::builder()` (`buffer`, `initial_data`, `capacity`). `initial_len` defaults to one 64 KiB block and `growth_factor` to 2; the defaults live in the builder attributes, so the options type is the only place that states them. `initial_len` is also the size a write to an empty mapping creates the file at, so a caller that asks for `0` gets a file sized to the write rather than a default-sized one.
 

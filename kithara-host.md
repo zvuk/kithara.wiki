@@ -1,12 +1,12 @@
 # kithara-host
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host). The output taps and metronome section also reflects [merge commit `d7fc223bd`](https://github.com/zvuk/kithara/tree/d7fc223bd3fadfacdad4678273da567feee0079c/crates/kithara-host). These are source-derived contracts, not new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host/README.md) · [All crates](Crates).
 
 ## Ownership
 
 The Host owns the session root sync group and its member values, the shared
-Firewheel graph, session transport, mix tap, output limiter, and native or web
-audio backend. It also owns `TransportEvent`, the committed tempo, play-state, seek, and failure facts published by that transport. The graph registry is only a projection of Host-owned members;
+Firewheel graph, session transport, output limiter, metronome, master and output taps, and
+native or web audio backend. It also owns `TransportEvent`, the committed tempo, play-state, seek, and failure facts published by that transport. The graph registry is only a projection of Host-owned members;
 it must not become a second mutable synchronization topology. On wasm the
 main-thread member owns the sendable synchronization state and desired level;
 the remote Worker Host retains the Queue runtime and its worker-bound JS
@@ -126,3 +126,34 @@ control path. Rebuilding the output graph is reserved for a physical route
 change. Decode resampling, the Stream-to-decode hook, worker scheduling, fades,
 and playback semantics are not redesigned by this extraction.
 
+## Output taps and metronome
+
+The session output runs mix, limiter, metronome, device. Two taps expose it:
+`Tap::Master` carries the limited mix without the click, for broadcast and
+recording oracles; `Tap::Output` carries what the device hears, the limited mix
+plus the click. A tap has at most one consumer group:
+`Host::attach_outputs(tap, group)` refuses a second one, and
+`Host::detach_outputs(tap)` removes it.
+
+The metronome is Host-owned and reads the session transport's beat grid. While
+enabled and while the transport runs, it clicks once on every session beat,
+counting four-beat bars from session beat 0; the downbeat sounds higher and
+louder. It is off by default. `Host::set_metronome` switches it, and a click
+that is sounding when it is switched off finishes. While it is off,
+`Tap::Output` carries the master mix bit for bit. A route restart neither
+repeats nor drops a beat, and a transport seek owes no beat from before it.
+
+`HostConfig::metronome` holds one `MetronomeConfig`: the click level as a share
+of the limiter ceiling (`0 < level <= 1`), the duck depth (`0..=1`, zero turns
+the duck off), the click's decay, and the duck's hold and release. Its builder
+and `Default` take any values; `MetronomeConfig::validated` is the one bounds
+check. A Host start runs it and refuses an out-of-range config with
+`PlayError::InvalidParameter` naming the field. `Host::set_metronome_level`
+runs it too: the next click sounds at the accepted level, a sounding click
+keeps its own, and a refused level keeps the last one.
+
+A duck at least as deep as the level keeps the ducked mix plus the click under
+the limiter ceiling at every sample. A shallower duck, or none, is a product
+option that lets a loud mix plus the click pass the ceiling. Between samples
+the duck folds loud mix content near Nyquist over the ceiling; the crate
+documents the measured overshoot. `Tap::Master` is unaffected by either.

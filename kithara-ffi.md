@@ -1,6 +1,6 @@
 # kithara-ffi
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ffi). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ffi/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ffi). The Web playback-rate section also reflects [merge commit `17581c8d4`](https://github.com/zvuk/kithara/tree/17581c8d471a69b4001f12c53c289ce2ff288ca2/crates/kithara-ffi). These are source-derived contracts, not new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-ffi/README.md) · [All crates](Crates).
 
 
 ## Target split
@@ -95,9 +95,11 @@ native foreign layout callbacks are not bridged into JavaScript. `Host::insert` 
 Queue's sendable synchronization state and current desired level to the main-thread Host; the
 remote Worker Host retains the resident Queue and every reader or JS handle. The main-thread
 `WasmInner` owns the `WorkerCmd` channel plus a local cache so the infallible facade getters can
-answer without a round trip. Wasm builds use the web-audio backend and link no stretch backend;
-playback rate is retained as main-thread control state only - no `WorkerCmd` carries it - so PCM
-speed stays 1.0 until a wasm-capable stretch backend exists.
+answer without a round trip. Wasm builds use the web-audio backend and link no stretch backend.
+`setPlayingRate(rate)` rejects non-finite values, clamps finite targets to the 0.05 minimum,
+and submits accepted targets through `WorkerCmd` to the worker-owned Queue/Player. The local
+`playingRate()` getter reports the target only after the command channel accepts it; it does not
+report the live rate while paused. A target set while paused is retained and applied on `play()`.
 
 When the worker command channel closes, teardown attempts Host removal once. A permanent removal
 error is not retried: the Host reports the invariant failure and retains the still-attached Queue

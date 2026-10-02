@@ -1,10 +1,12 @@
 # kithara-derive
 
-Documentation reviewed from [PR #500](https://github.com/zvuk/kithara/pull/500), [source revision `e4c0fa6a4`](https://github.com/zvuk/kithara/tree/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-derive). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-derive/README.md) · [All crates](Crates).
+Documentation reviewed from [PR #529](https://github.com/zvuk/kithara/pull/529), [source revision `998331d4`](https://github.com/gerasim13/kithara/tree/998331d418396deaf46374653d4b14cc7469d53b/crates/kithara-derive). This records the documented contract at that revision; it is not a runtime or product validation. [API and usage](https://github.com/gerasim13/kithara/blob/998331d418396deaf46374653d4b14cc7469d53b/crates/kithara-config/README.md) · [All crates](Crates).
 
 ## Ownership
 
-This crate owns the shape of a configuration document. `#[derive(Patch)]` is the
+This crate owns generated configuration declarations, owner bindings, and the
+shape of a configuration document. Runtime ownership stays with
+`kithara-config` and each domain owner. `#[derive(Patch)]` is the
 only way a `<X>Patch` type enters the workspace: a hand-written patch struct or
 a hand-written merge is a defect, not a style choice.
 
@@ -43,6 +45,33 @@ A configuration that derives `kithara_config::Config` keeps every facet in one
 type's and of each field's `#[config(...)]`. An item spells its patch options
 once: a native `#[patch]` beside a `patch(...)` group is refused, because two
 lists of the same options could disagree.
+
+## Retained Field Defaults
+
+`Config` keeps snapshot roles, accessors, construction, debugging, and live
+updates in one field declaration. `fields(...)` on a struct and `config(...)`
+on an individual field use the same grammar. The struct supplies defaults;
+a field overrides only the facet it names, and an explicit option group
+replaces that whole inherited group. An explicit builder or wrapper replaces
+inherited construction settings. Duplicate declarations at one scope are
+refused.
+
+`value` clones a field into an observation snapshot; `nested` snapshots it
+through its own `Config` implementation. Neither operation transfers canonical
+ownership to the snapshot. `get(ref)` borrows the original retained field,
+`get(copy)` returns it through `Copy`, and `get(skip)` disables an inherited
+accessor. Snapshot exclusion, builder exclusion, patch exclusion, and debug
+exclusion are independent policies.
+
+The same defaults can carry `builder(...)`, `patch(...)`, `debug(skip)`, and
+`update`; `update(false)` excludes a field from inherited typed updates.
+`fields(patch(skip))` excludes document keys by default, and an explicit field
+patch group replaces that exclusion. `Patch` supports these patch defaults
+without requiring the `Config` derive or its feature.
+
+Owner accessors delegate to the retained configuration. Typed mutations and
+validated builders use the configuration's declared validation boundary;
+accessor generation does not add mutable getters that bypass it.
 
 ## Field Mapping
 

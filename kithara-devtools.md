@@ -185,11 +185,11 @@ provisioned through `just ci cache`; its Compose service is pinned by
 Each trust scope has a separate bucket and writer credential. The service binds
 only to host loopback and the CI Docker network. A hard quota and per-layer
 expiry constrain retained artifacts; quota exhaustion rejects new writes rather
-than evicting old entries. The compiler cache expires within a day: it churns
-with every commit, and a miss costs one compilation. The same bucket holds the
+than evicting old entries. The compiler cache expires after three days: it
+churns with every commit, and a miss costs one compilation. The same bucket holds the
 content-keyed target and source snapshots, which live longer because an object
 a lock file still names is still the right answer. Their prefixes must not
-overlap, since MinIO applies the earliest matching expiry.
+overlap, so that each object matches exactly one expiry rule.
 
 ## Stress run ownership
 

@@ -3,6 +3,26 @@
 Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-encode). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-encode/README.md) · [All crates](Crates).
 
 
+## Finite byte encoding at source revision `cd1f4dac`
+
+At [source revision `cd1f4dac`](https://github.com/zvuk/kithara/commit/cd1f4dac9c276e4493155c83860ee94670a35d94),
+`EncoderFactory` owns finite byte encoding for the library fixture profiles.
+FFmpeg bindings encode FLAC at 16 or 24 bits, ALAC at 16 bits, Vorbis, Opus,
+integer WAV at 16/24/32 bits, float WAV at 32 bits, and 16-bit AIFF alongside
+MP3 and AAC. Channel layout follows the input; output precision is selected
+explicitly where a codec offers multiple formats.
+
+The opt-in `monkeys-audio` backend links the Monkey's Audio SDK and encodes
+APE from a finite WAV16 input produced by the same byte encoder. The SDK call
+is synchronous, uses native-width Unicode file paths, and reports its failure
+through `EncodeError`. This route never starts an encoder process and never
+retries a failed encoder through another backend. The fixture generator enables
+it only for its `signal` family, retaining the shared asset store and refresh
+mechanism. The SDK install prefix can be supplied through `MONKEYS_AUDIO_DIR`;
+macOS otherwise resolves the Homebrew `mac` formula, and Linux uses system
+library paths. CI versions and verified source hashes remain owned by
+`.config/ci-pins.toml`.
+
 The crate owns three roles: portable continuous PCM/WAV encoding, streaming AAC-LC encoding for the live broadcast path, and offline encoding that `kithara-integration-tests` uses to generate encoded fixtures and packaged tracks. It consumes canonical `AudioCodec`, `ContainerFormat`, and `MediaInfo` from `kithara-stream`.
 
 ## Backends

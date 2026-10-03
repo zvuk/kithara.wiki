@@ -4,11 +4,11 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 
 
-## Pending contract change — PR #538
+## Contract at source revision `cd1f4dac`
 
 [PR #538](https://github.com/zvuk/kithara/pull/538), commit
-[`405ad062`](https://github.com/zvuk/kithara/commit/405ad0622fa81aa1b5579d720dc0588ef5364270),
-is a Draft and has not changed main. The macOS app enables Apple decoding plus
+[`cd1f4dac`](https://github.com/zvuk/kithara/commit/cd1f4dac9c276e4493155c83860ee94670a35d94),
+describes the following source contract. The macOS app enables Apple decoding plus
 software Opus and APE capabilities; the decoder factory owns their selection.
 
 The analysis owner releases a terminal publication when its final subscriber
@@ -19,7 +19,7 @@ owner-wide load epoch, so entry compaction cannot make an old reply valid for a
 new entry. An unsuccessful closed pass becomes `Failed` on its rate axis.
 Queue-wide warming leaves that terminal failure alone; an explicit subscription
 permits another attempt. These rules supersede the Idle/warm-retry and
-end-of-run-only release description below for this PR revision. They do not
+end-of-run-only release description below for this source revision. They do not
 change the cache size, analysis functionality or memory budget.
 
 

@@ -13,10 +13,10 @@ traits, config, and backend families by
 transaction by [`kithara-mpa`](kithara-mpa).
 
 
-## Contract at source revision `1dd459b7`
+## Contract at source revision `1b1f8d79`
 
 [PR #538](https://github.com/zvuk/kithara/pull/538), commit
-[`1dd459b7`](https://github.com/zvuk/kithara/commit/1dd459b7def6fc5bddf27ae65a1a15fd11367d05),
+[`1b1f8d79`](https://github.com/zvuk/kithara/commit/1b1f8d799f924392a1248397887baf9879d135fd),
 describes the following source contract. Its factory prefers an enabled native backend
 by default, even when software features are also enabled. Container-only media
 identity is resolved before codec construction: MP4 sample entries, Ogg headers,
@@ -38,7 +38,11 @@ rates, respects the coded extent, and accounts for the 576-frame MPEG-2/2.5 acce
 unit. Equal-rate AAC preserves the converter's packet output; only sample-rate
 conversion requires a tail drain. Gapless trimming continues to have the single
 pipeline owner described below. Standalone fragmented MP4 uses the native MP4
-file path; segmented MP4 keeps its segment-aware demuxer.
+file path; segmented MP4 keeps its segment-aware demuxer. The native file demuxer
+rejects codec/metadata mismatches instead of accepting AudioFile's automatic
+format detection as a replacement for the supplied codec. Standalone AAC uses
+Apple FormatList to resolve the richest layer's sample rate, channel count and
+frames per packet, so HE-AAC output and timeline remain in the full decoded domain.
 
 
 ## Backend selection

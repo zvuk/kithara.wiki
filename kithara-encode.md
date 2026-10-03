@@ -3,9 +3,9 @@
 Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-encode). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-encode/README.md) · [All crates](Crates).
 
 
-## Finite byte encoding at source revision `cd1f4dac`
+## Finite byte encoding at source revision `5cdbeedc`
 
-At [source revision `cd1f4dac`](https://github.com/zvuk/kithara/commit/cd1f4dac9c276e4493155c83860ee94670a35d94),
+At [source revision `5cdbeedc`](https://github.com/zvuk/kithara/commit/5cdbeedc19d1ff50533a035441ee63df7bb4e16c),
 `EncoderFactory` owns finite byte encoding for the library fixture profiles.
 FFmpeg bindings encode FLAC at 16 or 24 bits, ALAC at 16 bits, Vorbis, Opus,
 integer WAV at 16/24/32 bits, float WAV at 32 bits, and 16-bit AIFF alongside

@@ -4,10 +4,10 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 
 
-## Contract at source revision `cd1f4dac`
+## Contract at source revision `5cdbeedc`
 
 [PR #538](https://github.com/zvuk/kithara/pull/538), commit
-[`cd1f4dac`](https://github.com/zvuk/kithara/commit/cd1f4dac9c276e4493155c83860ee94670a35d94),
+[`5cdbeedc`](https://github.com/zvuk/kithara/commit/5cdbeedc19d1ff50533a035441ee63df7bb4e16c),
 describes the following source contract. In that revision, `MediaInfo::try_from(&[u8])`
 is the signature owner. MP4, Ogg, CAF and WAV signatures identify only the
 container; codec discovery belongs to the decoder factory. A validated ID3 prefix

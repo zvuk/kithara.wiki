@@ -3,6 +3,20 @@
 Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-stream). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-stream/README.md) · [All crates](Crates).
 
 
+
+## Pending contract change — PR #538
+
+[PR #538](https://github.com/zvuk/kithara/pull/538), commit
+[`405ad062`](https://github.com/zvuk/kithara/commit/405ad0622fa81aa1b5579d720dc0588ef5364270),
+is a Draft and has not changed main. In that revision, `MediaInfo::try_from(&[u8])`
+is the signature owner. MP4, Ogg, CAF and WAV signatures identify only the
+container; codec discovery belongs to the decoder factory. A validated ID3 prefix
+is metadata to skip, not an MP3 codec declaration. APE and AIFF identities live
+in this crate and are reflected through the FFI mappings. The documented
+`AudioCodec` byte conversion below now rejects container-only signatures rather
+than guessing their codec.
+
+
 ## Architecture
 
 `SeekEpoch` is the canonical cross-crate identity for a seek generation. Stream,

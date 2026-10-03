@@ -12,6 +12,32 @@ traits, config, and backend families by
 [`kithara-resampler`](kithara-resampler); the MPEG-audio packet
 transaction by [`kithara-mpa`](kithara-mpa).
 
+
+## Pending contract change — PR #538
+
+[PR #538](https://github.com/zvuk/kithara/pull/538), commit
+[`405ad062`](https://github.com/zvuk/kithara/commit/405ad0622fa81aa1b5579d720dc0588ef5364270),
+is a Draft and has not changed main. Its factory prefers an enabled native backend
+by default, even when software features are also enabled. Container-only media
+identity is resolved before codec construction: MP4 sample entries, Ogg headers,
+CAF descriptions and validated WAV format chunks provide the codec. ID3 prefixes
+and MPEG-in-WAV data ranges retain their actual payload boundaries.
+
+Opus and APE capability is selected before decoding, without a retry after a
+native rejection. The software Opus adapter supports mapping-family-0 mono/stereo,
+keeps codec gain/reset in libopus, and leaves container trim to the existing
+pipeline. APE supports 16-bit little-endian PCM; retained decoded PCM is admitted
+to the pool, and a shorter final frame replaces the prior frame length. Standard
+MP4 and Ogg permit seeks during software demux construction; Ogg uses the terminal
+granule to establish its valid extent.
+
+The native FLAC codec installs a dfLa cookie, including when STREAMINFO came from
+another carrier. Native ALAC obtains valid frames from the packet table. Native
+EOF drains remaining output even at equal input/output rates, respects the coded
+extent, and accounts for the 576-frame MPEG-2/2.5 access unit. Gapless trimming
+continues to have the single pipeline owner described below.
+
+
 ## Backend selection
 
 `DecoderConfig::backend` picks exactly one backend; `MediaInfo` supplies

@@ -13,10 +13,10 @@ traits, config, and backend families by
 transaction by [`kithara-mpa`](kithara-mpa).
 
 
-## Contract at source revision `5cdbeedc`
+## Contract at source revision `1dd459b7`
 
 [PR #538](https://github.com/zvuk/kithara/pull/538), commit
-[`5cdbeedc`](https://github.com/zvuk/kithara/commit/5cdbeedc19d1ff50533a035441ee63df7bb4e16c),
+[`1dd459b7`](https://github.com/zvuk/kithara/commit/1dd459b7def6fc5bddf27ae65a1a15fd11367d05),
 describes the following source contract. Its factory prefers an enabled native backend
 by default, even when software features are also enabled. Container-only media
 identity is resolved before codec construction: MP4 sample entries, Ogg headers,
@@ -33,9 +33,12 @@ granule to establish its valid extent.
 
 The native FLAC codec installs a dfLa cookie, including when STREAMINFO came from
 another carrier. Native ALAC obtains valid frames from the packet table. Native
-EOF drains remaining output even at equal input/output rates, respects the coded
-extent, and accounts for the 576-frame MPEG-2/2.5 access unit. Gapless trimming
-continues to have the single pipeline owner described below.
+EOF drains remaining output for FLAC, ALAC and MPEG even at equal input/output
+rates, respects the coded extent, and accounts for the 576-frame MPEG-2/2.5 access
+unit. Equal-rate AAC preserves the converter's packet output; only sample-rate
+conversion requires a tail drain. Gapless trimming continues to have the single
+pipeline owner described below. Standalone fragmented MP4 uses the native MP4
+file path; segmented MP4 keeps its segment-aware demuxer.
 
 
 ## Backend selection
@@ -132,11 +135,17 @@ exposed nowhere else at seek time. Approximating is safe because the value drive
 the byte-oriented stream's own cursor and progress events, never the decoder's
 reads, which `AudioFileServices` issues at absolute offsets through its callbacks.
 
-The two branches cannot leave a gap, because one flag selects both the open mode
-and the mechanism: `factory::inner` opens streaming exactly when
-`config.byte_len_handle` is `Some`. A size-less open therefore always has the
-handle the estimate needs, and a sized open always has the mapping Apple answers
-from. Both are pinned in the two combinations production uses —
+Apple's packet translation is relative to the audio data. The demuxer adds
+`kAudioFilePropertyDataOffset` before reporting source bytes or resolving segment
+and variant identity through the source's `ByteMap`. Streaming PCM skips the
+eager packet-count scan. Both CBR and VBR reads preserve transient callback
+errors as `Pending`, including when AudioFile masks them as successful EOF.
+
+The factory selects streaming opens through the byte-length handle. Segmented
+PCM also requires the source's `ByteMap`; ordinary PCM retains its header-derived
+packet count and duration. A size-less open therefore always has the handle the
+estimate needs, and a sized open has the mapping Apple answers from. Both are
+pinned in the two combinations production uses —
 `size_less_mp3_seek_reports_landed_byte_from_the_length_handle`, and
 `sized_mp3_seek_reports_landed_byte_without_a_length_handle`, which attaches no
 handle so only Apple's mapping can answer.

@@ -1,6 +1,6 @@
 # kithara-host
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host). The output taps and metronome section also reflects [merge commit `d7fc223bd`](https://github.com/zvuk/kithara/tree/d7fc223bd3fadfacdad4678273da567feee0079c/crates/kithara-host). These are source-derived contracts, not new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host). The output taps and metronome section also reflects [merge commit `c0b2e34b3`](https://github.com/zvuk/kithara/tree/c0b2e34b390b38820c0bdd080be3b7dc18b0ac79/crates/kithara-host). These are source-derived contracts, not new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-host/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -143,14 +143,25 @@ that is sounding when it is switched off finishes. While it is off,
 `Tap::Output` carries the master mix bit for bit. A route restart neither
 repeats nor drops a beat, and a transport seek owes no beat from before it.
 
-`HostConfig::metronome` holds one `MetronomeConfig`: the click level as a share
-of the limiter ceiling (`0 < level <= 1`), the duck depth (`0..=1`, zero turns
-the duck off), the click's decay, and the duck's hold and release. Its builder
-and `Default` take any values; `MetronomeConfig::validated` is the one bounds
-check. A Host start runs it and refuses an out-of-range config with
-`PlayError::InvalidParameter` naming the field. `Host::set_metronome_level`
-runs it too: the next click sounds at the accepted level, a sounding click
-keeps its own, and a refused level keeps the last one.
+`HostConfig::metronome` holds one `MetronomeConfig` with these fields:
+
+- the click level as a share of the limiter ceiling (`0 < level <= 1`);
+- the duck depth (`0..=1`, zero turns the duck off);
+- the click's decay (8 to 50 ms);
+- the duck's hold (at most 1 s) and release (8 ms to 1 s).
+
+Each field declares its own bounds check, and the derived
+`kithara_config::CheckedConfig::validated` runs them in declaration order. The
+builder checks nothing, and `Default` returns in-bounds values. A Host start
+validates the config. It refuses the first out-of-range field with
+`PlayError::InvalidParameter`, which names the field (`metronome_level`,
+`metronome_duck`, `metronome_decay`, `metronome_hold`, `metronome_release`).
+
+`level` is the config's one live field. `Host::set_metronome_level` checks only
+the level, through `LiveConfig::check`, and assigns it alone. The next click
+sounds at the accepted level, and so does every metronome node built after a
+graph rebuild. A sounding click keeps its own level, and a refused level keeps
+the last one. The duck, decay, hold and release are fixed once the Host starts.
 
 A duck at least as deep as the level keeps the ducked mix plus the click under
 the limiter ceiling at every sample. A shallower duck, or none, is a product

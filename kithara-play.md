@@ -132,7 +132,8 @@ The crate owns its playback, engine, session, DJ, route, port, and timing vocabu
 One `kithara_events::EventBus` per player: `player.subscribe()` and
 `engine.subscribe()` return receivers on the *same* bus. `SessionDuckingMode` is
 owned here and maps `Off` / `Soft` / `Hard` to session-output gains `1.0` / `0.4`
-/ `0.2`.
+/ `0.2`. The live value is a Host setting: `Cmd::SetSessionDucking` changes that
+one setting for the next block.
 
 **A slot is a processor holding an arena of items, not one item.**
 `process_notifications` drains every active slot, so a bare start or stop says
@@ -165,9 +166,11 @@ UI must not drift from the audio
 ## Engine Lifecycle
 
 `PlayerConfig.sample_rate` is mandatory and has no playback-layer default. It
-is the Player's initial session-rate contract; Host attachment queries the
-canonical dispatcher carried by `SessionBinding`, and that dispatcher is the
-sole rate source for validation and register/start commands. Tests pass their
+is the Player's initial session-rate contract. `Host::insert` gives the Player
+a `SessionBinding` holding the Host settings' sample rate at that moment, and
+the Player refuses the binding, and any later registration, when its own rate
+differs. Register and start commands carry no rate; the session starts its
+output at the rate its settings name. Tests pass their
 fixture rate explicitly.
 
 `EngineImpl::start` is **atomic single-start**: an internal `start_lock`
@@ -305,10 +308,11 @@ omission. `ConfigPrep` copies it into `ResourceConfig::consumer_wake_mode`,
 so a player-managed resource has no second source of wake policy. An unset field
 identifies a direct `Resource` reader and resolves to `ImmediateOffRt` while its
 config becomes an `AudioConfig`. The
-Host's `TransportCommitState` is the sole owner of when the session
-beat-to-frame relation changes: a stream restart drops the transport snapshot
-because the frame axis restarted, and the first block on the new axis reanchors
-the preserved beat before publishing another.
+Host session transport is the sole owner of when the session beat-to-frame
+relation changes. It moves the relation only on the frame a tempo change
+applies on. A stream restart drops the transport snapshot because the frame
+axis restarted, and the first block on the new axis re-anchors the preserved
+beat at the settings' tempo before publishing another.
 
 ## Session Mixing
 **Session-input gain has two distinct owners.** Each `EngineImpl` owns its
@@ -351,8 +355,10 @@ buffer the device receives. Three facts bind a consumer:
   free memory on the audio thread, so a consumer that stops reading sends
   `DisableMixTap`. End of feed is `Observer::write_is_held() == false`.
 
-`Cmd::QuerySampleRate` reports `None` until the session has measured an output;
-`sample_rate_hint` is stream-creation input, never an observed rate.
+`Cmd::QuerySampleRate` reports no measured rate until the session has measured an
+output, and none again while a restart is pending, for example after a
+sample-rate change. The requested rate beside it comes from the Host settings
+and is stream-creation input, never an observed rate.
 
 ## Route Changes
 `PlayerNodeProcessor::new_stream` is the host-rate bridge: it updates the shared

@@ -207,6 +207,6 @@ step short with `into_config()` to patch `assets_store` — so a knob those crat
 `kithara-bufpool` owns that argument.
 
 `app` also carries the audio session. `HostConfig` is a session mode, Realtime or Offline, not a configuration
-struct: it has no patch, and a document cannot flip a running application between them. `app.sample_rate` and
-`app.output_block_frames` reach the Host builder in `main`, both optional; the rate stays spelled once because
-`Deck::build` reads it back off `Host::requested_sample_rate`.
+struct: it has no patch, and a document cannot flip a running application between them. `app.sample_rate` reaches the
+Host settings and `app.output_block_frames` the Host builder in `main`, both optional; the rate stays spelled once
+because `Deck::build` reads it back through `HostSettingsControl::sample_rate` on the Host.

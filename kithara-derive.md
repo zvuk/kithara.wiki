@@ -133,7 +133,8 @@ A live configuration must meet these rules:
 Construction inputs cannot declare live fields or checks.
 
 `live(owner)` marks a value field whose owner executes the change with its own
-method, as a tempo change re-anchors a transport. `LiveConfig::OWNER_FIELDS`
+method, as a sample-rate change restarts the output route instead of reaching
+the render graph. `LiveConfig::OWNER_FIELDS`
 reports such a field. A nested live configuration must have none, which a
 compile-time assertion enforces.
 

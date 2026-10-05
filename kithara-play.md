@@ -37,15 +37,29 @@ asks it via `resource_headers` - never a second policy source of truth.
 the cache, wildcard and ordering precedence, and header merge order.
 
 ## Per-track producer chain
-`PlayWorker::open` is the sole supported production composition path, and no
+`PlayWorker::load` is the one public way to put a track on the worker, and no
 workspace production code can build a second playback scheduling path:
 `PlayWorker` derives its dispatcher from `kithara-worker`, while `kithara-audio`
 exposes only the prepared source and wake contracts. One chain, one final
 output path:
-`decoded source -> WarpRenderer -> custom effects -> final output ring`. The Warp
+`decoded source -> WarpRenderer -> custom effects -> final output ring`. The
+stage that runs it is `kithara-render`'s `WarpSource`, which the worker builds
+for each track around that track's renderer and effects. The Warp
 wrapper is resident even with synchronization off, so passthrough never selects a
-second implementation. Sync is not yet wired end to end; final-ring admission is
+second implementation. Final-ring admission is
 rendered readiness, not proof that a device callback presented those frames.
+
+**A load holds its worker slot before it opens anything.** `load` reserves the
+slot first, so a load past `PlayWorkerConfig::capacity` is refused with
+`LoadRefusal::Capacity` and opens no source. Every other failure is
+`LoadRefusal::Open`: the source or decoder failed, the load was cancelled, or
+the worker stopped. A failed open drops the held slot, which frees it. The open
+itself runs on the caller's async task, and only then does the track's decoder
+node start in the held slot, so the worker thread never waits on a source open.
+Each load opens its track's source once: `kithara-audio`
+fires the `source_opened` probe where a track's stream opens, a point no
+decoder rebuild reaches, and `tests/crates/play/tests/worker_load.rs` pins one
+open per load and none for a refused load.
 
 At true source EOF `WarpSource` drains the Warp tail through the effect chain
 before `EffectDrain` flushes the effects, preserving multi-pull tails.
@@ -61,26 +75,89 @@ and output fall below `f32::MIN_POSITIVE`, so unity and bypass stay bit-exact
 (`a_decaying_tail_never_leaks_denormals`).
 
 ## Tempo & Key-Lock
-`kithara_warp::StretchControls` (one `Arc` per deck, in
-`PlayerConfig.timestretch`) owns the requested playback target, is seeded before
-a track loads, and threads unchanged into the resident `Warp<S>`. `Queue`
-delegates the target to the player; key-lock and backend are set on the same
-handle. There is no second cached target.
+**A track's speed changes on a frame of its own output, through its render
+lane.** Every track the worker opens gets a [kithara-render](kithara-render)
+lane, and the worker hands the player end, a `kithara-command` sender of
+`LaneProtocol`, back with the loaded track. The lane applies each `LaneCommand`
+before the render quantum that starts on the `LaneFrame` the command is due at.
+A renderer takes a new speed, keylock, or backend only when its lane executes a
+command; there is no shared speed value for it to poll. How a renderer moves
+onto a new speed or engine at that frame belongs to kithara-render and
+[kithara-warp](kithara-warp).
+
+`TrackLanes` in `PlayerCore` holds the lane of every track sent to the
+processor, oldest first. A lane is held once the slot's command ring accepts its
+`LoadTrack`, before the processor executes it. At that moment it is sent the
+current speed for its next block, and it is released when the processor reports
+its item `Unloaded`. The track's renderer was built when the track was prepared,
+and the track may have preloaded since, so that first send keeps a `set_rate`
+made in between. `ItemQueue::take_for_load` takes the sender off the resource
+before the resource goes to the processor, so the audio thread never holds a
+lane end. For each lane the player keeps a `Live<TrackSettings, LaneProtocol>`.
+A change goes out as one batch and enters that lane's settings only once the
+lane's receipt says it applied. Receipts settle before the next send to the
+lane, and a rejected change is dropped with a `warn`.
+
+`TrackSettings` holds what a track plays with that can change while it plays.
+`speed` exists in every build. `keylock` and `backend`, and the
+`SetKeylock`/`SetBackend` lane commands, exist only with a `stretch-*` feature,
+like the matching `WarpConfig` fields. `keylock` is a
+request: the renderer engages a keylock engine only on a backend that has one.
+
+**The player's one live change is speed.** `set_rate` clamps the request to
+`MIN_SPEED` (0.05, a `kithara-warp` constant this crate re-exports; a NaN
+request lands there too) and checks it. A speed the check refuses changes
+nothing and only warns; after the clamp, only positive infinity can fail.
+Under one lock, `set_rate` then makes the speed the one the next track starts
+at and sends it to every held lane for its next block (`When::Next`). The
+player sends no timed change. Because of that lock, a track taken at the same
+moment either is already held and receives the speed, or starts at it.
+`set_default_rate` runs the same `set_rate`, and `Queue` delegates both.
+Keylock and backend are construction values. Every track starts on the ones in
+`PlayerConfig.warp`, at the speed the player last asked for and never at that
+config's own `speed`, through `TrackSettings::warp`. The player sends no keylock
+or backend change. `WarpConfig`'s `speed`, `keylock`, and `backend` are where a
+renderer starts, not document keys; the player's first speed is its
+`default_rate`.
+
+`PlayWorkerConfig::lane_capacity` sizes every lane's channel. It defaults to
+128 and is a key of `kithara-app`'s `play_worker:` document section. A lane
+executes only while it renders, so a paused or backpressured deck keeps every
+change sent to it in flight. The player does not merge queued changes, so the
+capacity bounds how many speed changes a lane that is not rendering can take.
+When a lane's channel is full, `set_rate` warns for that lane and goes on. That
+lane keeps the last speed it accepted until a later `set_rate` reaches it,
+while the other lanes and the media clock take the new speed.
 
 **Target and effective rate are different surfaces and cannot silently diverge.**
 The leading track publishes the deck's effective rate through `PlaybackShared`;
 `Player::rate()` and `PlayerEvent::RateChanged` expose only that, so a fixed or
 backendless resource reports `1.0`, and a paused deck or one with no leading
-track reports `0.0`.
+track reports `0.0`. The effective rate is the rate the processor applied from
+`PlayerCmd::SetRate`, the media clock's rate, not a speed the renderer
+confirmed. A lane that refused a change because its channel was full renders
+its last accepted speed until a later `set_rate` reaches it, and only a `warn`
+reports that.
+
+The media clock does not read a shared speed either. It follows
+`PlayerCmd::SetRate`, which `set_rate` sends to the processor after the lanes; a
+`SetRate` the slot's command ring refuses is a `warn`, and the clock keeps its
+old rate. The processor applies the rate to every loaded track, and a track it
+loads later takes the processor's rate. `play` and `select_item_with_crossfade`
+(which `select_item` calls) also send the current speed to their slot. Each
+`PlayerTrack` then advances its media clock at that rate every block. The clock
+moves when the processor takes the command. The lane renders the new speed
+behind the frames already in the output ring, so what the device plays changes
+later than the clock does.
 
 `WarpRenderer` runs at `ratio = 1/speed`; key-lock off (the constructed default)
-gives `pitch = speed`, vinyl-style. Speed, key-lock, and backend apply live
-mid-track with no reload, and each `PlayerTrack` re-reads the rate its resource
-applies every render block, so a runtime change moves its media clock as well as
-its DSP. **Without a backend - every wasm build - the same Warp slot stays in the
-chain as an exact identity renderer**: output stays at 1.0. A `kithara-warp`
-region boundary preserves backend history and is not a source discontinuity, and
-stretch changes output frame count, never `AudioSpec.sample_rate`.
+gives `pitch = speed`, vinyl-style. **Without a stretch backend the same Warp
+slot stays in the chain as an exact identity renderer**: it ignores every speed
+its lane is sent, its resource reports the fixed rate `1.0`, and
+`TrackSettings::warp` hands it the deck's `WarpConfig` unchanged. A
+`kithara-warp` region boundary preserves backend history and is not a source
+discontinuity, and stretch changes output frame count, never
+`AudioSpec.sample_rate`.
 
 ## Engine Load
 `PlayerCore` creates one address-stable `EngineLoad` meter and passes the same
@@ -180,13 +257,14 @@ serializes the `running` check-then-act, and `running` flips only after
 than a session desync. `stop_player` releases the output device once no player is
 started; the next `start_player` builds a fresh context.
 
-**Drop order is load-bearing and invisible in any one file.** `PlayerImpl`
-declares `phase` before `core`, and `PlayerCore` declares `items` before
-`engine`, so undelivered resources (which hold worker references) release before
-the engine and resource registrations. `worker` is declared after those owners,
-so the final `PlayWorker` reference cannot shut its thread down while a track
-still holds a lease; likewise the dispatcher precedes the base-worker clone, and
-each lease's task handle precedes its worker clone.
+**Drop order is load-bearing and invisible in any one file.** `PlayerRuntime`
+declares `phase` before `core`, and `PlayerCore` declares `engine` and `items`
+before `config`, so the engine's registered tracks and the undelivered resources
+(which hold worker references) release before the Player's `PlayWorker` clone in
+`config.worker`. Because that clone goes last, the final `PlayWorker` reference
+cannot shut its thread down while a track still holds a lease; likewise the
+dispatcher precedes the base-worker clone, and each lease's task handle precedes
+its worker clone.
 
 **Drop does not take the admission gate.** `close` serialises against admitted
 operations; `invalidate`, which `PlayerImpl::drop` calls, deliberately does not
@@ -218,9 +296,9 @@ guard, because the live reader then outlives the wrapper and rides the
 ## Real-Time Audio Thread
 `docs/guides/performance/realtime.md` owns the general callback rules. The
 play-owned `#[kithara::rtsan_forbid_blocking]` sites are
-`PlayerNodeProcessor::process`, `MasterEqProcessor::process`, and
-`DecoderNode::tick`; the session limiter and mix tap processors belong to
-`kithara-host`. Specific to this crate:
+`PlayerNodeProcessor::process` and `DecoderNode::tick`; the master EQ
+processor belongs to `kithara-effects`, and the session limiter and mix tap
+processors to `kithara-host`. Specific to this crate:
 
 - **Nothing is freed on the audio thread.** Finished or evicted tracks go to the
   bounded trash ring from `bridge::slot_channels`, drained by the main thread in
@@ -374,11 +452,15 @@ platform backend such as Apple AudioConverter is injected through
 `ResourceConfig.decoder`, never through separate resampler fields.
 
 ## Feature Flags
-`Cargo.toml` owns the list and defaults. `src/guard.rs` hard-fails misconfigured
-builds - wasm32 without `resample-rubato` or `resample-glide`, non-wasm without
-`stretch-signalsmith` or `stretch-bungee`. Decode, resampler, stretch,
+`Cargo.toml` owns the list and defaults. `src/guard.rs` hard-fails a wasm32
+build without `resample-rubato` or `resample-glide`. Decode, resampler,
 HTTP-client, and TLS features forward to a backend in a lower crate; none add
-behaviour here. File and HLS pipelines are unconditional:
+behaviour here. The stretch features forward to `kithara-warp` and
+`kithara-render` and also gate the keylock and backend track settings here, so
+the crate builds without any of them. `.config/just/deps.just` and the wasm
+check in `.config/just/platform.just` build it that way: speed is then the only
+track setting, and every track renders on the identity renderer. File and HLS
+pipelines are unconditional:
 this crate always links `kithara-file`, `kithara-hls`, `kithara-abr`,
 `kithara-assets`, `kithara-net`.
 
@@ -405,6 +487,10 @@ arriving resource down the reselecting-current path, never to be enqueued.
 
 ## Invariants
 - Audio-thread `process()` is allocation-, free-, and lock-free.
+- A load opens its track's source at most once, and only after its worker slot
+  is held.
+- Once a track's renderer is built, a speed change reaches it only through its
+  render lane, and its media clock only through `PlayerCmd::SetRate`.
 - `duration_seconds()` returns `None` while duration is unknown; the shared
   atomic's `0.0` conflates "unknown" with "empty track", so callers must not read
   it directly.

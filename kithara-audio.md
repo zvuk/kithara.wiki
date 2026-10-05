@@ -39,8 +39,11 @@ Do not re-derive these; each is owned by the named crate's wiki page.
   compatibility layer. Startup allocation belongs to the composition-root pool
   config, not to an audio pre-warm phase.
 - [`kithara-play`](kithara-play) owns playback cancellation,
-  scheduling policy, and playback effects with their reset/drain policy; audio
-  sources observe only their scoped cancellation and wake contracts.
+  scheduling policy, and the track configuration that supplies each track's
+  playback effect chain; [`kithara-render`](kithara-render)'s `WarpSource`,
+  which `kithara-play`'s `DecoderNode` steps, runs that chain and owns its
+  reset/drain policy. Audio sources observe only their scoped cancellation and
+  wake contracts.
 
 ### Ring transport
 
@@ -59,8 +62,9 @@ Do not re-derive these; each is owned by the named crate's wiki page.
   `AudioChunk`s go to a second ring drained off-RT. Its extra capacity absorbs a
   full forward-ring seek drain, making the RT push infallible.
 - **Off-RT deferral.** Signals the forbid-blocking core must not make are armed
-  on-core and flushed by the shell: `prepare_deferred` runs before the play-owned
-  effect service and resolves source format/state plus build completions;
+  on-core and flushed by the shell: `prepare_deferred` runs before the
+  `kithara-render` effect service and resolves source format/state plus build
+  completions;
   `finish_deferred` runs after and owns lifecycle events, the reader→peer wake,
   reader-demand filing, rebuild submission, and `Retired::drain`. Drop keeps one
   teardown flush after the scheduler's final pass, because terminal-slot removal
@@ -262,7 +266,7 @@ first surfacing after `AtEof` latched abort a transition.
   equal-rate stream.
 - **The raw cut is recorded before playback transforms.** `ResumeCursor` records
   each post-skip, post-gapless chunk before blending and before the decoded
-  source crosses into the play-owned Warp/effect lane, so a buffering or
+  source crosses into the `kithara-render` Warp/effect stage, so a buffering or
   frame-changing effect cannot move it.
 - **Outgoing exhaustion.** A live transition holds the outgoing's EOF instead of
   dying to it: an outgoing that runs out of source is marked source-exhausted,
@@ -356,8 +360,11 @@ meter lives on this side of it.
 
 Decoded output stays in decoder/song coordinates; a discontinuity publishes its
 revision and `AudioSpec` so the downstream owner can reset. `kithara-play`
-consumes this seam, owns terminal effect drain and final output admission, and is
-the only layer that transforms frame count for playback.
+consumes this seam and owns final output admission. The
+[`kithara-render`](kithara-render) stage that `kithara-play`'s `DecoderNode`
+steps before that admission owns terminal effect drain and is the only stage
+whose output frame count differs from its input for playback; the time-stretch
+inside it is `kithara-warp`'s `WarpRenderer`.
 
 ## Sample-rate conversion
 

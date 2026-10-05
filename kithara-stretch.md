@@ -6,8 +6,9 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 ## Ownership
 
 This crate owns pure time-stretch DSP engines only. `kithara-warp` owns the
-synchronous `WarpRenderer`, `StretchControls`, and `RegionPlan`, passing the
-play-configured `PoolRegion<S>` through `ElasticConfig<S>`; `kithara-signal` owns
+synchronous `WarpRenderer`, the speed it renders at (`SpeedCurve`, `MIN_SPEED`),
+and `RegionPlan`, passing the play-configured `PoolRegion<S>` through
+`ElasticConfig<S>`; `kithara-signal` owns
 `AudioChunk`, `AudioChunkInfo`, `AudioSpec`, and the canonical sample views.
 Decoder sample-rate conversion remains in the decode/audio seam. This crate must
 not create a default or global pool.
@@ -18,9 +19,8 @@ expanded dependency, so the manifest records this single scanner exception.
 
 - `ElasticEngine` is the sole backend contract. Exact source/output frame counts control time;
   `set_pitch` remains independent, and `prime` / `flush` / `reset` define stream lifecycle.
-- `StretchKind` is the compiled backend selector. Persisted discriminants are stable regardless of
-  which variants are compiled in: `1 = Signalsmith`, `2 = Bungee`; `3` is reserved for a future
-  pure-Rust native backend. An unknown discriminant decodes to `StretchKind::all()[0]`, the first
+- `StretchKind` is the compiled backend selector. Its `u8` discriminants are stable regardless of
+  which variants are compiled in: `1 = Signalsmith`, `2 = Bungee`, `3 = Glide`. An unknown discriminant decodes to `StretchKind::all()[0]`, the first
   compiled-in backend, which is also `Default`.
 - `ElasticConfig<S>` is the single fallible `#[non_exhaustive]` `bon` root config. It owns the
   `StretchKind` selection, sample rate, channel count, maximum source/output frame spans and the
@@ -88,7 +88,10 @@ synthetic-silence flush is not conforming.
 A rate change between adjacent exact requests preserves history, moves monotonically, and reaches
 the requested mapping within one declared output-latency window. Pitch changes must affect audio
 within the same bound. A backend must not hide already-rendered samples behind an additional software
-delay.
+delay. The renderer in [kithara-warp](kithara-warp) does not rely on that window for a speed command
+on a running engine with latency: outside a projection and a return to unity without a region plan, it primes the engine
+again on the command's frame, so the new speed starts there rather than up to one output latency
+later.
 `reset()` clears buffered state after seek; source-spec and backend changes are handled by the
 caller preparing a replacement outside its checked render core. The trait intentionally does not
 expose `kithara_signal::AudioSpec`; native adapters use it only to shape canonical sample buffers.
@@ -149,16 +152,15 @@ expose `kithara_signal::AudioSpec`; native adapters use it only to shape canonic
   backend-specific tests cover only preparation mechanics and measured latency.
 1. Document any target, tail-drain or priming limitation above.
 
-Do not declare `stretch-native` or add `backends/native.rs` until the pure-Rust engine exists.
-
 ## No-backend and wasm builds
 
 There is no "no backend" build here: `lib.rs` `compile_error!`s unless at least one `stretch-*`
 feature is set, and the machinery (kind, factory, config, backends) is unconditional. Native
-`kithara-play` selects and forwards its `stretch-signalsmith` / `stretch-bungee` backend feature
-through `kithara-warp`; its default selects Signalsmith. `kithara-warp` has no default backend and
-only compiles `WarpRenderer` when a native backend is selected. A native
+`kithara-play` forwards its `stretch-signalsmith` / `stretch-bungee` / `stretch-glide` feature to
+both [kithara-render](kithara-render) and `kithara-warp`; its default selects Signalsmith.
+`kithara-warp` has no default backend: with one selected it compiles the elastic `WarpRenderer`,
+and without one it compiles the identity `WarpRenderer` behind the same contract. A native
 facade that disables default features must therefore forward one backend when it enables playback
 stretching. Wasm excludes the DSP dependency at the target edge because the C++ backends cannot
-build for `wasm32-unknown-unknown`; backend-independent `GridSegment`, `RegionPlan`, and controls
-remain in `kithara-warp`.
+build for `wasm32-unknown-unknown`; backend-independent `GridSegment`, `RegionPlan`, `SpeedCurve`
+and `MIN_SPEED` remain in `kithara-warp`.

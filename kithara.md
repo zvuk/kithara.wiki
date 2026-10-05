@@ -13,7 +13,7 @@ crossfade, time-stretch, waveform/beat analysis), and plays out through a platfo
 
 Dependencies point toward base capabilities. The [crate index](Crates) links each owner; Cargo manifests define the current dependency graph.
 
-The main ownership boundaries are source transport (`kithara-stream`, protocol peers, network and assets), decoded source lifecycle (`kithara-audio` and `kithara-decode`), signal values (`kithara-signal`), temporal processing (`kithara-warp` and `kithara-stretch`), deck playback (`kithara-play`), session and output graph (`kithara-host`), queue orchestration, and app/FFI surfaces. Analysis owns artifacts, while the application owns their persistence.
+The main ownership boundaries are source transport (`kithara-stream`, protocol peers, network and assets), decoded source lifecycle (`kithara-audio` and `kithara-decode`), signal values (`kithara-signal`), temporal processing (`kithara-warp` and `kithara-stretch`), the producer-side render stage (`kithara-render`), deck playback (`kithara-play`), session and output graph (`kithara-host`), queue orchestration, and app/FFI surfaces. Analysis owns artifacts, while the application owns their persistence.
 
 ## End-to-end data flow
 
@@ -31,9 +31,15 @@ Pull-driven: each layer pulls from the one below; backpressure and wakeups propa
 1. **Source analysis.** `kithara-analysis` runs progressive waveform/beat passes over an `AudioReader` or decoded
   `AudioObserver` chunks. It owns analysis state and pure artifact bytes; `kithara-app` owns `AssetStore` cache I/O and
   policy.
+1. **Render stage.** `kithara-render`'s `WarpSource` steps one track's decoded source through its synchronous
+  `kithara-warp::WarpRenderer` and effect chain, owns their reset and terminal drain, and applies the speed, keylock and
+  backend commands of the track's render lane on frames of its own output. It depends on the engine layer and on
+  nothing in the player.
 1. **Play / queue.** `kithara-play` owns the Player/deck, `PlayWorker` scheduler, per-track `DecoderNode`, final output
-  admission, ordinary effects, engine-load measurement, transport and crossfade; `kithara-host` owns session hosting. It composes the
-  resident identity `Warp<S>` and synchronous `kithara-warp::WarpRenderer` time-stretch stage.
+  admission, the track configuration that supplies each track's effect chain, engine-load measurement, transport and
+  crossfade; `kithara-host` owns session hosting. `PlayWorker` composes the resident identity `Warp<S>` and builds each
+  track's render stage over its renderer and effects whenever it opens a lane; the `DecoderNode` steps that stage, and
+  the player sends its speed to the render lane of every track its processor holds.
   `kithara-queue` stacks Players with auto-advance and a pause gate. R7 keeps `WarpMap` / `SyncGroup` actuation and
   presentation acknowledgement outside the production path.
 1. **Surfaces.** `kithara-ffi` exposes the `AudioPlayer` facade across the FFI / wasm boundary (worker-vs-main-thread
@@ -105,13 +111,14 @@ contracts whose owner is not obvious from the crate name:
   → `kithara-audio`
 - progressive waveform/beat scheduling, analysis snapshots, producer ingest, and pure artifact/composite bytes
   → `kithara-analysis`; `AssetStore` cache I/O and policy → `kithara-app`
-- `WarpMap` / `SyncGroup` contracts, resident identity `Warp<S>` controls, and synchronous `WarpRenderer` time-stretch
+- `WarpMap` / `SyncGroup` contracts, the resident identity `Warp<S>`, and synchronous `WarpRenderer` time-stretch
   → `kithara-warp`; backend engines → `kithara-stretch`
+- Warp/effect stage before final output admission, render-lane commands applied on output frames → `kithara-render`
 - gapless priming/trim, seek pre-roll, recreate/no-fallback strategy, read-ahead strand → `kithara-decode`
 - two-mode `wait_range`, variant switch + decoder-probe rebuild, init-segment routing, format-change byte ranges →
   `kithara-hls`
-- Player/deck, playback worker/scheduler/node/final output, ordinary effects/load, atomic engine start, session hosting,
-  announce contract,
-  RT-audio rtsan rules → `kithara-play`; select serialization race → `kithara-queue`
+- Player/deck, playback worker/scheduler/node/final output, per-track effect configuration, engine load, atomic engine
+  start, announce contract,
+  RT-audio rtsan rules → `kithara-play`; session hosting and output graph → `kithara-host`; select serialization race → `kithara-queue`
 - worker-vs-main-thread ownership, cfg-gating boundary, wasm postbuild → `kithara-ffi`; analysis codec version →
   `kithara-analysis`, cache identity and policy → `kithara-app`

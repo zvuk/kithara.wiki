@@ -1,6 +1,6 @@
 # kithara-render
 
-Documentation reviewed from [source revision `a6d9397dd`](https://github.com/zvuk/kithara/tree/a6d9397dd34a116e97c48bb1a526c1d58a73518f/crates/kithara-render). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/a6d9397dd34a116e97c48bb1a526c1d58a73518f/crates/kithara-render/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `41918f1c9`](https://github.com/zvuk/kithara/tree/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-render). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-render/README.md) · [All crates](Crates).
 
 ## Ownership
 
@@ -43,10 +43,12 @@ build without a decoder and an HTTP backend; stretch features forward to
 `kithara-warp`. The defaults match `kithara-play`'s decoder, HTTP, TLS, and
 stretch defaults, and the workspace dependency turns default features off, so
 the player's choice wins.
-`LaneCommand::SetKeylock` and `LaneCommand::SetBackend` exist only with a
-stretch feature, as `WarpConfig`'s `keylock` and `backend` do: the identity
-renderer such a build gets has no keylock or backend to set, and ungated
-variants break the no-stretch builds CI checks.
+`LaneCommand::SetKeylock` and `LaneCommand::SetBackend` are available in
+every backend build, as are `WarpConfig`'s `keylock` and `backend`. At least one
+backend feature is required, including explicit `stretch-identity`; backend
+capabilities determine whether rate changes and keylock apply. The native
+Signalsmith default is preserved. Backend selection does not change the lane
+command or configuration surface.
 
 ## Lane axis
 
@@ -85,10 +87,13 @@ quantum the renderer planned before them, so the quantum that starts on a
 batch's frame is planned under it. A quantum that follows a warp plan installed
 in the renderer's plan slot keeps the plan's geometry and ignores the cap.
 
-Without a stretch feature the renderer is `kithara-warp`'s identity stage.
-`SetSpeed` is then the only command and changes nothing the stage renders, and
-the stage renders each decoded chunk whole: it executes due batches before each
-chunk, with no cap, so a frame inside a chunk comes back `Late`.
+The pending-input and quantum scheduler is common to Identity and DSP backends.
+Identity uses equal source/output spans and preserves PCM despite requested
+speed/keylock changes. A scheduled `At` inside an unprepared decoded chunk caps
+the preceding quantum and applies at its boundary, including when Identity is
+selected. The stage retains the decoded suffix for the next quantum rather than
+emitting the whole chunk and answering the scheduled batch late. A keylock
+request is effective only on a capable backend.
 
 ## Receipts
 
@@ -114,9 +119,8 @@ at the start of the following one. The player sends `When::Next` only.
 (`Refusal = Infallible`). Lane commands set parameters and shift no time, so
 each batch carries an empty basis and is never `Stale` or `Refused`.
 
-With a stretch feature, each chunk rendered toward a `SetSpeed` target carries
-that batch's `Seq` as `render_revision`, and chunks rendered at the
-construction speed carry 0; the identity renderer stamps none. The
+Each chunk rendered toward a `SetSpeed` target carries that batch's `Seq` as
+`render_revision`, and chunks rendered at the construction speed carry 0. The
 samples keep the change they render through the output ring.
 
 ## Speed and engine changes
@@ -144,6 +148,12 @@ exception to the re-prime: the old tail drains as output before passthrough, so
 that change sounds about one engine latency after the frame its receipt names.
 The engine mechanics are `kithara-warp`'s.
 
+An Identity/native backend change uses this same lane boundary. Pending input
+and its consumed-frame offset remain owned by the stage until every decoded
+suffix is rendered. A native-to-Identity switch first finishes the native
+transition tail, then Identity resumes the retained source suffix at unity.
+Switching back prepares the selected RATE backend under the retained controls.
+
 ## Drains
 
 No batch executes while the stage drains.
@@ -164,19 +174,25 @@ No batch executes while the stage drains.
 
 ## Stage lifecycle
 
-A renderer with elastic DSP needs staging. The stage holds one decoded chunk
-pending and copies its frames into a pooled staging buffer until the buffer
-holds exactly the prepared quantum, then renders it; a decoded chunk that
-matches the prepared quantum exactly renders without the copy. Pending input
-survives an engine switch and resumes on the replacement engine
-(`projected_backend_switch_keeps_pending_input_during_resident_output`). The
-identity renderer needs no staging.
+Every backend uses the common pending-input and quantum lifecycle. The stage
+holds one decoded chunk with its consumed-frame offset. When a quantum needs a
+prefix or several decoded chunks, it copies only the required frames into
+stage-owned pooled storage. A whole decoded chunk that matches the prepared
+quantum renders through its original buffer. Identity bypasses elastic DSP and
+preserves the buffer it receives, including when that buffer is a staged prefix.
+With no split required, an Identity chunk retains the original decoded pointer
+and sample bits despite initial/live controls.
+
+Pending input survives an engine switch and resumes on the replacement engine
+(`projected_backend_switch_keeps_pending_input_during_resident_output`,
+`scheduled_identity_native_changes_preserve_the_decoded_suffix`). Quantum
+scheduling is independent of backend features; capability checks determine
+whether the renderer needs elastic staging.
 
 Two phases split the work. `step_track`, which `DecoderNode::tick` in
 `kithara-play` calls inside its forbid-blocking region, stages, renders,
-flushes, and emits. It executes due batches only when it prepares a quantum for
-a freshly decoded chunk, or before each chunk the identity renderer renders
-whole. `prepare_deferred`, which the worker calls from `Task::recycle` outside
+flushes, and emits. Due batches execute before the next quantum is prepared,
+including a quantum from the held decoded suffix. `prepare_deferred`, which the worker calls from `Task::recycle` outside
 the tick, returns a retired decoded chunk to its source, prepares the source,
 services the renderer (`WarpRenderer::prepare`, where an engine is built),
 executes the batches due at the cursor and prepares the next staged quantum,
@@ -248,6 +264,8 @@ builds run in `WarpRenderer::prepare`, which the stage calls only from
 - A return to unity keeps draining the old tail as output instead of taking a
   re-prime path of its own; the cost is that change sounding about one engine
   latency late.
+- Identity uses the same pending/quantum scheduler, so an `At` boundary splits
+  an unprepared decoded chunk and backend changes preserve its remaining suffix.
 - The lane is concrete over `WarpSource`, with no trait seam: its tests drive
   the real stage through a real channel.
 

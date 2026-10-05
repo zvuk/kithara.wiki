@@ -1,18 +1,21 @@
 # kithara-warp
 
-Documentation reviewed from [source revision `e4c0fa6a4`](https://github.com/zvuk/kithara/tree/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-warp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/e4c0fa6a4b6d14de88990f742d42898c6da8a6eb/crates/kithara-warp/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `41918f1c9`](https://github.com/zvuk/kithara/tree/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-warp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-warp/README.md) · [All crates](Crates).
 
 ## Ownership
 
 This crate owns the pure protocol used to align one beat map with another and to
 compose maps through nested synchronization groups. It owns immutable snapshots,
 coordinates, `WarpMap`, `WarpPlan`, alignment plans, cursors, and typed results.
-It also owns the resident identity `Warp<S>` decorator, `WarpConfig`, the speed
+It also owns the resident `Warp<S>` decorator, `WarpConfig`, the speed
 a renderer holds (`SpeedCurve`, `MIN_SPEED`), and synchronous `WarpRenderer<S>`,
 which applies temporal plans through the backend-neutral
-`kithara-stretch::ElasticEngine` contract on native targets. Without an elastic
-backend, including on wasm, the same renderer contract stays resident as an
-exact identity stage.
+`kithara-stretch::ElasticEngine` contract. A build selects at least one backend:
+`stretch-identity`, `stretch-glide`, `stretch-signalsmith`, or `stretch-bungee`.
+With the `render` feature, the common renderer checks backend capabilities at
+runtime. Identity preserves submitted decoded PCM; RATE backends support rate
+changes and projection; Signalsmith and Bungee provide KEYLOCK. The control
+and configuration API is common across these builds.
 
 Host-axis values describe an ephemeral musical clock; they do not make this
 crate the owner of the live Host, playback session, audio graph, or worker.
@@ -49,21 +52,22 @@ evaluates the `WarpMap` of the `WarpPlan` it was built to enter
 
 `WarpConfig` derives `kithara_config::Config` for its builder and read access.
 It carries where a renderer built from it starts: its speed (1.0 by default),
-whether it starts keylocked and on which backend (both only in a build with a
-stretch backend), and an optional immutable `RegionPlan` of per-region ratio
+whether it starts keylocked and on which backend, and an optional immutable `RegionPlan` of per-region ratio
 corrections. These are construction values. Once the renderer exists it owns
 them, and only its render lane changes speed, keylock and backend; no handle
 shared with a deck or UI carries them. The region plan has no live path at
-all, and a renderer built with one never enters unity passthrough.
+all. A RATE-capable renderer built with one never enters unity passthrough;
+Identity refuses region correction instead of changing PCM.
 `starting_at(speed, keylock, backend)` is the copy for one track, whose
 renderer starts where the track's lane stands when it opens. It keeps every
 other field of the base configuration, where a field-by-field rebuild through
 the builder would silently drop a field added later.
 
-On native targets it also carries backend preparation, source-block, smoothing,
-and optional render-quantum settings expressed in frames. The identity
-renderer deliberately ignores temporal intent while preserving the same stage
-contract. Every renderer receives the caller's configured `PoolRegion<S>`; it
+It also carries backend preparation, source-block, smoothing, and optional
+render-quantum settings expressed in frames. Backend preparation geometry
+remains configurable even when the corresponding optional native engine is
+absent. The geometry and configuration API is available without the `render`
+feature; that feature exposes the renderer. Every renderer receives the caller's configured `PoolRegion<S>`; it
 never creates a pool region. Source ownership, cancellation, worker resources,
 and response budgets remain in their canonical configs and are not duplicated
 here.
@@ -75,10 +79,23 @@ plays. Backend preparation geometry is one, carried as `backends` and re-read
 on every engine rebuild, so the geometry a document names survives a backend
 switch. Which engine runs is the lane's, not the document's.
 
-Fixed-ratio sample-rate conversion remains owned by `kithara-decode`; it is not
-a substitute Warp backend because resampling changes pitch. Targets without an
-elastic backend report playback-rate capability as unavailable and preserve
-decoded samples through the identity renderer.
+Fixed-ratio sample-rate conversion remains owned by `kithara-decode`. A selected
+RATE backend uses Glide varispeed when pitch follows speed, including when the
+selected kind is native; a keylock engine runs only when the selected backend
+reports `KEYLOCK`. Identity enables no resampler through Stretch and never
+selects Varispeed. `supports_playback_rate()` reports whether any compiled
+backend provides RATE; Identity-only builds report false.
+
+Identity has empty RATE/KEYLOCK capabilities and effective unity source advance.
+Initial and live speed or keylock requests remain control state but do not
+change sample bits, frame count, sample rate, source accounting, or the submitted
+sample-buffer pointer. The renderer returns that buffer directly and owns no
+elastic scratch, latency, history, or terminal tail for Identity. Revisions
+still identify the control target associated with an emitted chunk.
+Projection, entry preroll, and region correction are refused with the input
+retained; the renderer does not imitate them with an identity mapping. The
+shared `render` feature still enables Warp's smoother dependency, even though
+Identity bypasses its processing.
 
 ## Speed on a frame
 
@@ -91,31 +108,33 @@ dropped and planned again under the change
 (`a_speed_set_after_planning_replans_the_next_quantum`). The revision given
 with a speed is stamped as `render_revision` on every chunk rendered toward
 it, so output traces back to the command that set its speed.
-`SpeedCurve::Constant` holds one speed, in media seconds per output second,
-from the frame on. The identity renderer takes the same `set_speed` and
-renders at unity regardless.
+`SpeedCurve::Constant` holds one requested speed, in media seconds per output
+second, from the frame on. RATE backends apply it; Identity's effective rate
+remains unity.
 
 `prepare_quantum` takes an output cap, which the lane sets to the frames left
-before its next scheduled command. A quantum at the renderer's own speed renders
+before its next scheduled command. A manual quantum at the backend's effective rate renders
 at most that many frames, and the quantum before a scheduled command ends
 exactly on its frame: the renderer asks for the fewest source frames whose
 stretched output reaches the cap, forces the last engine request's output to it,
 and carries the fractional rest into the next quantum. Rounding whole source
 frames alone cannot end a quantum on an arbitrary output frame at a speed other
 than 1.0 (`a_speed_batch_lands_on_its_frame_from_any_speed` in
-[kithara-render](kithara-render)). A projected quantum follows its plan's map
-instead.
+[kithara-render](kithara-render)). Identity's source/output spans are equal, so
+the cap selects the same number of source frames. A projected quantum follows
+its plan's map instead and requires RATE.
 
 `MIN_SPEED` is 0.05, and a renderer clamps a slower speed, constructed or set,
 up to it: that already asks the backend for a 20x stretch, and slower speeds
 collapse quality without giving a useful playback mode. The constant is
 exported in every build, not only one with a stretch backend, so the player
 refuses a slower configured speed and clamps a requested rate to it either way;
-the identity renderer ignores speed.
+RATE backends follow the same speed floor; Identity retains the requested
+control value and still renders at unity.
 
 How a change lands depends on the engine:
 
-- Without keylock every backend renders through the zero-latency varispeed
+- Without keylock a RATE-capable backend renders through the zero-latency varispeed
   engine, whose pitch follows speed. A speed change keeps that engine and its
   state; the new speed starts on the quantum at the frame and the source
   position carries on unbroken
@@ -150,6 +169,10 @@ How a change lands depends on the engine:
   is a request: the renderer runs a keylock engine only where the backend has
   one, and it keeps the request across a switch to a backend without one, so
   switching back plays keylocked again.
+- A switch from an active DSP backend to Identity emits the old backend's real
+  terminal tail before Identity resumes original-buffer passthrough. A switch
+  back to a RATE backend prepares it with the retained control targets. The
+  renderer and stage retain pending decoded input across both changes.
 - A change that lands while the previous change's tail still fades out does
   not drop that fade. The retiring tail blends the unfinished fade in on its
   way to the next replacement buffer, so the next fade starts from what sounds

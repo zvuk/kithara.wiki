@@ -152,14 +152,25 @@ every timed wait collapses to zero real time.
 - Async tasks are counted separately in `active_async`, owned by the spawn poll-wrapper rather
   than the firer. On completion a counted task moves its slot from `active_async`
   to `active` under the engine lock; it stays counted until that slot is released.
-  Quiescence requires both counts at zero, with the single exception below: a
-  counted task no thread can poll.
+  Quiescence requires no pinning participant slots or granted waiters; a task
+  or grant whose owner cannot be polled is exempt under the rules below.
 - When a spawned async task or pooled blocking closure finishes while a poll of its
   `JoinHandle` is waiting, the task and handle's join handoff retains the existing slot.
   The runtime wakes the waiting joiner before releasing the finished work's slot, so
   the clock cannot advance during the completion-to-wake gap. Work with no waiting
   handle poll releases immediately, even if its handle still exists. A ready or
   dropped `JoinHandle` releases any slot retained for that poll.
+- Every granted async waiter retains one separate credit from grant publication
+  until its unique receipt is consumed or dropped. Entering a poll does not
+  settle that credit. The existing task record owns known-task grants; grants
+  without an existing task record remain conservative `active` credits. A completed
+  task record survives until its last grant settles.
+- Grant publication, cancellation, and settlement share the engine lock. Each
+  receipt identifies its creating task and engine, so cancellation before grant
+  removes the waiter without releasing a credit. Cancellation after grant
+  releases exactly one credit while the creating engine remains alive. Wakes run
+  after unlock. Receipts do not keep a stopped engine alive or settle against a
+  later engine.
 
 Virtualized waits:
 
@@ -185,18 +196,34 @@ current instant instead of jumping to a watchdog deadline. With a real timed or 
 present the clock advances normally, draining yielders on the jump; a yielder that cannot progress
 re-parks-timed, emptying the yield set, so this never livelocks.
 
-Async counterpart: **a task no live thread can poll must not pin the clock.** A synchronous
-wrapped wait taken inside a poll (a BRIDGED wait) releases the blocking task's own slot — but on a
-`current_thread` runtime that thread is the only poller, so every OTHER task it drives is equally
-unpollable while it blocks. One left runnable by a wake would pin the clock that wait's own
-deadline needs, and neither side can move first — this was the crossfade hang. The gate therefore
-subtracts exactly the tasks driven by a bridged thread, sampling each task's driver thread and
-single-poller status per poll, so a task spawned onto another runtime's handle is judged by the
-runtime that actually drives it. A multi-thread runtime keeps pinning — another worker can still
-deliver the poll.
+Async counterpart: **a task no live thread can poll must not pin the clock.** A
+synchronous wrapped wait inside a poll (a BRIDGED wait) releases that poll's own
+slot. A runnable task last driven by that same sole runtime thread is also
+unpollable until the bridge returns. Driver and single-poller facts come from
+the runtime that actually enters each poll; another runtime's spawn handle does
+not determine pollability. Tasks that another worker can poll keep pinning.
 
-`flash::reset()` clears the timeline and the engine; nextest's per-test process isolation already
-keeps global state clean, so it exists for runners that share a process.
+Retained grants use the same actual-driver evidence. A parked or runnable task's
+grants cease pinning only behind its bridged sole driver. A `Running` or
+`RunningNotified` task's grants cease pinning only when its own async slot is absent
+and its actual driver is bridged: another worker cannot concurrently enter that
+same poll. A running
+task that still owns its slot keeps pinning even if old driver metadata names a
+bridged thread. No driver evidence or a completed task means pin conservatively.
+Exemption retains every credit; driver resume restores pinning under the engine
+lock before the poll continues.
+
+When a selected grant is already unpollable, the engine repeats its existing
+deadline and pace rule until a retained pin, no eligible waiter, or unpaid real
+I/O pace debt stops it. Each step removes existing waiters, so this drain is
+finite under the engine lock. Equal deadlines remain one batch, and all collected
+wakes run after unlock; a queued wake is not required to reach the bridge's timer.
+
+Async waiter grant contract source: [revision `b01a2e7e`](https://github.com/zvuk/kithara/tree/b01a2e7e04e4e17c02077de2922ff1f4b6d66add/crates/kithara-platform).
+
+`flash::reset()` clears a drained unit-test or Loom run. No waiter, grant receipt,
+or participant from the old run may remain reachable. Nextest's per-test process
+isolation handles product-test state; reset is not a live-engine restart path.
 
 ### Real I/O pacing
 
@@ -212,6 +239,8 @@ flight.**
   real instant to a virtual one and the advance rule refuses any jump past that anchor plus the
   real time elapsed since. Pacing rather than pinning keeps a virtually-delayed peer live — a
   fixture server sleeping on a virtual delay still progresses at 1:1 real pace.
+  A pollable or unknown-owner grant still pins the clock in both paced and
+  unpaced modes; real I/O pacing cannot bypass its receipt lifetime.
 - The pacer is a raw `std` thread, spawned lazily on first entry and deliberately INVISIBLE to the
   engine (a platform `spawn_named` would count it as a participant and pin the clock it exists to
   advance). It is event-driven: it parks until the earliest paced deadline and re-runs the advance

@@ -179,17 +179,37 @@ What is not visible there:
 Independent `sccache` processes cannot reliably share a disk backend while they
 remain running, because each process holds its own cache index. CI therefore uses
 a host-local S3-compatible backend for compiler artifacts. The backend is
-provisioned through `just ci cache`; its Compose service is pinned by
-`.config/ci-pins.toml` and keeps credentials outside the repository.
+provisioned through `just ci cache` and runs as one container: its entrypoint,
+`xtask ci cache serve`, owns the store, the setup the store is served with, and
+the evictor as one process tree that starts and stops together. The store and
+client images are pinned by `.config/ci-pins.toml`; credentials stay outside
+the repository.
 
-Each trust scope has a separate bucket and writer credential. The service binds
-only to host loopback and the CI Docker network. A hard quota and per-layer
-expiry constrain retained artifacts; quota exhaustion rejects new writes rather
-than evicting old entries. The compiler cache expires after three days: it
-churns with every commit, and a miss costs one compilation. The same bucket holds the
-content-keyed target and source snapshots, which live longer because an object
-a lock file still names is still the right answer. Their prefixes must not
-overlap, so that each object matches exactly one expiry rule.
+Each trust scope has a separate bucket, writer credential, and quota. A scope
+may name its own quota, because the trusted scope carries the layers every job
+restores while a review scope carries whatever its branches publish. A quota is
+written in whole binary units; any other spelling fails the start instead of
+being read as a different size. The service binds only to host loopback and
+the CI Docker network.
+
+The compiler cache sits under its own prefix and has no age rule. An age rule
+measures an entry's write, and a hit does not renew it, so it would expire
+first the entries every build reads. The evictor keeps that layer under the
+scope's quota by last use instead. It learns of reads from the store's audit
+log, delivered on the container's loopback so no job can post to it. It keeps
+each scope's record of last use in a bucket outside every quota, so a restart
+does not forget what the fleet reads. Nothing is evicted until a bucket holds
+four fifths of its quota; a pass then removes the entries used longest ago
+until the bucket holds thirteen twentieths, a margin wide enough for a pass
+every half hour to stay ahead of a day's writes. The quota stays as the
+backstop: when eviction falls behind, a full bucket rejects new writes rather
+than losing entries. Objects outside the compiler-cache prefix count against
+the quota and are never evicted.
+
+The same bucket holds the content-keyed target and source snapshots. They keep
+age rules, and live longer than any compiler entry would, because an object a
+lock file still names is still the right answer. Their prefixes must not
+overlap, because S3 lifecycle applies the earliest matching expiry.
 
 ## Stress run ownership
 

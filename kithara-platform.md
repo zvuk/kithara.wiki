@@ -136,10 +136,12 @@ every timed wait collapses to zero real time.
   and until then is invisible to the engine — so a busy-spin thread that never waits cannot stall
   the clock, and neither can a test body that never waits.
 - The platform spawn forms reset the credit on entry (a reused pool thread must not inherit a
-  stale credit) and own the exit decrement via an RAII participant after the closure returns *or
+  stale credit) and settle its slot via an RAII participant after the closure returns *or
   unwinds*, so a wrapped wait on a blocking pool thread must be spawned through platform
   `task::spawn_blocking`. They reserve the child's slot synchronously on the spawning thread,
-  before the OS thread exists.
+  before the OS thread exists or a pooled closure is queued. At pooled exit the thread's
+  credit is cleared and its previous dedicated-pacer flag restored, so a reused thread
+  cannot pace later unrelated work.
 - Every peer a timed waiter depends on must therefore be spawned (its slot reserved) BEFORE the
   waiter can park: a waiter parked in a spawn→spawn gap is the only credit, and the clock jumps
   its whole backstop before the peer exists
@@ -148,8 +150,16 @@ every timed wait collapses to zero real time.
   critical section under the engine lock, closing the wake-to-re-register race. Lock order is
   always domain → engine; wakes fire only after the engine lock is released.
 - Async tasks are counted separately in `active_async`, owned by the spawn poll-wrapper rather
-  than the firer. Quiescence requires both counts at zero, with the single exception below: a
+  than the firer. On completion a counted task moves its slot from `active_async`
+  to `active` under the engine lock; it stays counted until that slot is released.
+  Quiescence requires both counts at zero, with the single exception below: a
   counted task no thread can poll.
+- When a spawned async task or pooled blocking closure finishes while a poll of its
+  `JoinHandle` is waiting, the task and handle's join handoff retains the existing slot.
+  The runtime wakes the waiting joiner before releasing the finished work's slot, so
+  the clock cannot advance during the completion-to-wake gap. Work with no waiting
+  handle poll releases immediately, even if its handle still exists. A ready or
+  dropped `JoinHandle` releases any slot retained for that poll.
 
 Virtualized waits:
 

@@ -64,6 +64,15 @@ own budgets and output schemas.
 by `run`. Command names, flags, and help text are the public surface — treat a
 change as an API change for the consuming project.
 
+Stress runs execute every selected mode against the subject checkout. The
+controller owns campaign configuration and its revision; the subject owns the
+child working directory, build artifacts and command reports. Command modes
+use their configured test selection. A campaign that selects a command mode
+refuses an explicit `--filter` or a configured `stress.default_filter` other
+than `all()` before creating evidence; lane-only campaigns support both.
+Run and report validate the same selection contract. This paragraph is reviewed
+against [source revision `19928513`](https://github.com/zvuk/kithara/tree/19928513d3b97cb16b691530e8183ebf9997a368/crates/kithara-devtools).
+
 `audit-clippy` keeps workspace selection unless an explicit package selector
 replaces it, and `--fix` applies machine-applicable suggestions over that same
 scope before re-reporting; a failed fix stops before reporting and preserves

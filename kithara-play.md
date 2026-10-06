@@ -49,6 +49,23 @@ wrapper is resident even with synchronization off, so passthrough never selects 
 second implementation. Final-ring admission is
 rendered readiness, not proof that a device callback presented those frames.
 
+`Resource::new` remains the ordinary resource API. A caller that needs a
+concrete stream configuration, including independently controlled source and
+decoded-audio cancellation, can use `Resource::from_stream_audio`. It routes
+through the same `PlayWorker::load` owner as both ordinary File/HLS branches
+and retains the registration's priority, resident render lane, publisher and
+Warp rate. `Resource::from_reader` is the fixed-rate custom-reader path; it
+does not attach those worker controls merely because its reader was registered.
+
+This lower-level construction leaves token lifetime with the caller and omits
+the outer resource cancel guard, staging recipe and prepared beat grid. A
+preload failure is logged while construction returns the resource. A caller
+whose operation requires successful preload must call `Resource::preload`
+and handle its result before admitting the resource.
+
+Registered-resource construction contract source:
+[revision `d703c73bbd01`](https://github.com/zvuk/kithara/tree/d703c73bbd0181be9148721da92cca92f4a4ecb0/crates/kithara-play).
+
 **A load holds its worker slot before it opens anything.** `load` reserves the
 slot first, so a load past `PlayWorkerConfig::capacity` is refused with
 `LoadRefusal::Capacity` and opens no source. Every other failure is

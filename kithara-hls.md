@@ -181,7 +181,7 @@ the task's participant slot across the re-poll. The task releases its slot when
 the next notification wait is pending and no work remains. Outside Flash the yield
 is the ordinary Tokio hand-off.
 
-Reader-wake fairness contract: [source revision `0ed6885b`](https://github.com/zvuk/kithara/tree/0ed6885b300118ecb91d435d5eb27a3ae5ea4f18/crates/kithara-hls).
+Reader-wake fairness contract: [source revision `a2fca2332`](https://github.com/zvuk/kithara/tree/a2fca233238f7e70d9dd01844f4bf5bb26f10a74/crates/kithara-hls).
 
 ## Variant Init, Header Range, Probe Rebuild
 

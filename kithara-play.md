@@ -237,8 +237,12 @@ The crate owns its playback, engine, session, DJ, route, port, and timing vocabu
 
 One `kithara_events::EventBus` per player: `player.subscribe()` and
 `engine.subscribe()` return receivers on the *same* bus. `SessionDuckingMode` is
-owned here and maps `Off` / `Soft` / `Hard` to session-output gains `1.0` / `0.4`
-/ `0.2`. The live value is a Host setting: `Cmd::SetSessionDucking` changes that
+owned here and maps `Off` / `Soft` / `Hard` to Firewheel fader volumes
+(`SessionDuckingMode::volume()`): unity, `Volume::Linear(0.4)` and
+`Volume::Linear(0.2)`. The fader taper squares the linear value, so the session
+output sits at amplitudes `1.0` / `0.16` / `0.04` (about −16 dB and −28 dB). The
+Host master node smooths and applies `volume().amp()`; the taper is the only
+volume-to-amplitude conversion. Ducking contract: [source revision `99639ee0b`](https://github.com/zvuk/kithara/tree/99639ee0ba20b9f28868c95084abc30ccb92f720/crates/kithara-play). The live value is a Host setting: `Cmd::SetSessionDucking` changes that
 one setting for the next block.
 
 **A slot is a processor holding an arena of items, not one item.**

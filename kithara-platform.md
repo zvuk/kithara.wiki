@@ -159,7 +159,9 @@ every timed wait collapses to zero real time.
   The runtime wakes the waiting joiner before releasing the finished work's slot, so
   the clock cannot advance during the completion-to-wake gap. Work with no waiting
   handle poll releases immediately, even if its handle still exists. A ready or
-  dropped `JoinHandle` releases any slot retained for that poll.
+  dropped `JoinHandle` releases any slot retained for that poll. The handle charges
+  Tokio's task budget itself and polls the runtime's handle unconstrained, so a poll
+  the budget turns away yields with the caller's waker and retains nothing.
 - Every granted async waiter retains one separate credit from grant publication
   until its unique receipt is consumed or dropped. Entering a poll does not
   settle that credit. The existing task record owns known-task grants; grants
@@ -182,6 +184,11 @@ Virtualized waits:
   another engine-visible thread: a real `sleep(d)` throttle off the sim path, and under `flash` a
   **deadline-less** cooperative yield that cannot inflate the clock and re-polls in lockstep with
   the producer. Use it instead of `sleep` in every such loop.
+- `thread::paced_backoff` and `thread::yield_now` take the engine yield on a flash callstack
+  and on any dedicated participant, even one with no active flash region. A pooled
+  `spawn_blocking` closure is such a participant: it inherits the ambient gate and a
+  dedicated credit, and that credit holds the clock, so a real sleep there would freeze
+  the clock for the whole backoff.
 - A `sync::Condvar` waiter registers its engine entry **before** releasing the domain guard, so a
   predicate change plus notify is serialized after the entry — no lost wake. The caller re-checks
   its predicate after re-acquiring.
@@ -206,7 +213,7 @@ receipt credit, so a pollable grant stops further advance until consumed or
 dropped. A fairness yield with work in hand uses `yield_runnable` and retains its
 participant slot instead of registering a quiescent yield waiter.
 
-Runnable-yield and deadline contracts: [source revision `0ed6885b`](https://github.com/zvuk/kithara/tree/0ed6885b300118ecb91d435d5eb27a3ae5ea4f18/crates/kithara-platform).
+Runnable-yield and deadline contracts: [source revision `a2fca2332`](https://github.com/zvuk/kithara/tree/a2fca233238f7e70d9dd01844f4bf5bb26f10a74/crates/kithara-platform).
 
 Async counterpart: **a task no live thread can poll must not pin the clock.** A
 synchronous wrapped wait inside a poll (a BRIDGED wait) releases that poll's own

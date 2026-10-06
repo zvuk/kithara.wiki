@@ -74,6 +74,18 @@ fast paths); `IsolatorEq` also flushes denormal IIR state only once both input
 and output fall below `f32::MIN_POSITIVE`, so unity and bypass stay bit-exact
 (`a_decaying_tail_never_leaks_denormals`).
 
+A failed source follows the same producer chain with its audio-owned
+`TrackFailureKind`. `DecoderNode` writes one decode-epoch-tagged PCM failure
+marker and finishes the node, without publishing natural EOF for that failure.
+The player drains already-buffered audio before reporting a failed stop.
+`PlaybackFault::Source` preserves the classification in
+`TrackPlaybackStopReason::Failed` and `PlayerEvent::ItemDidFail`; output-rate
+and output-range faults remain distinct play-owned variants. The stop names
+the same item id and source as the failing track. Formatting a queue-facing
+diagnostic belongs to the off-RT consumer of that event.
+
+Terminal-failure contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-play).
+
 ## Tempo & Key-Lock
 **A track's speed changes on a frame of its own output, through its render
 lane.** Every track the worker opens gets a [kithara-render](kithara-render)

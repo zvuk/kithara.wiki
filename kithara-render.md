@@ -210,14 +210,19 @@ new revision resets them once
 same revision refreshes the spec without a reset
 (`discontinuity_refreshes_spec_without_resetting_same_revision`).
 
-A failed quantum stays failed: `step_track` answers `Failed` without pulling
-the source until a new discontinuity revision or a stale epoch discards the
-staged input. A renderer that accepts no input, such as one whose engine the
-pool could not build, also fails the step before pulling the source
+A failed quantum stays failed: `step_track` answers
+`Failed(TrackFailureKind::Render)` without pulling the source until a new
+discontinuity revision or a stale epoch discards the staged input. A renderer
+that accepts no input, such as one whose engine the pool could not build, also
+reports that render classification before pulling the source
 (`unavailable_warp_target_fails_before_pulling_source`). A rejected quantum
 keeps both buffers it owns, the decoded chunk and the staged copy, instead of
 freeing them in the step
-(`rejected_staged_quantum_retains_both_owning_buffers`).
+(`rejected_staged_quantum_retains_both_owning_buffers`). An upstream
+`TrackStep::Failed(failure)` passes through unchanged: the render adapter owns
+its local rejection cause, not the source's decode or recreation cause.
+
+Terminal-failure contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-render).
 
 An emitted chunk carries a `SourceEnd` whenever the renderer reports a rendered
 source end: that end less the frames the effects still hold, so the frontier names only source

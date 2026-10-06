@@ -190,11 +190,16 @@ seeking — not from `PlayerImpl::current_index`.
   `src`: `src` is a rendered resource identifier, not a queue key — `file://` URLs arrive
   as bare paths, and a playlist repeating a track gives two entries the same one, so
   resolving by source picks a sibling.
-- `ItemDidFail` → status `Failed`, `TrackLoadFailed { auto_skipped: true }`, then
-  `advance_to_next(Transition::None, TrackFailed)` — gated on `item` for the same
-  reason as `ItemDidPlayToEnd`, and flagging the entry the event names by id. A
-  non-leading failure is dropped rather than flagged: the item that aborted is not the
-  one being heard. Load-time failures reach the queue through the loader, not this path.
+- `ItemDidFail` records `TrackStatus::Failed` and publishes `TrackLoadFailed`
+  with the same preserved fault text, formatted off-RT without replacing it
+  with a generic engine-failure message. The event's track id must still name
+  the current leading item; paused, stale, background, and already-consumed
+  handover events cannot flag an entry or publish a queue failure. Source URLs
+  do not identify an entry: repeated sources retain separate queue ids. The
+  configured `ActionAtItemEnd` then advances, pauses, or keeps the selection;
+  `auto_skipped` is true only for `Advance`. Load-time failures reach the queue
+  through the loader, not this path.
+  Contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-queue).
 - Both handlers publish `QueueEnded` when `current()` is `None`: a stale EOF after
   queue end must not restart from the first track.
 - `tick()` → `maybe_arm_crossfade`: `should_arm_crossfade` requires `crossfade > 0`,

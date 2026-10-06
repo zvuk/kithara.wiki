@@ -58,6 +58,13 @@ Do not re-derive these; each is owned by the named crate's wiki page.
   re-checking the ring; a signal between snapshot and park advances the gate
   sequence, so the park returns immediately while keeping its timed backstop. A
   seek-epoch drain coalesces every discarded entry into one wake.
+- **Producer closure.** Producer liveness is the ring's existing write-held
+  ownership, not a second close flag. The consumer drains committed entries
+  first, observes producer release, then performs a final pop before reporting
+  closure. A blocking reader snapshots `ThreadWake` and rechecks both data and
+  producer liveness before parking. Producer teardown releases the producer and
+  overflow before delivering its final wake, so a reader cannot wake, observe a
+  still-held writer, and sleep after the last signal.
 - **Trash ring.** The RT consumer must never `free`, so spent pooled
   `AudioChunk`s go to a second ring drained off-RT. Its extra capacity absorbs a
   full forward-ring seek drain, making the RT push infallible.
@@ -70,6 +77,28 @@ Do not re-derive these; each is owned by the named crate's wiki page.
   teardown flush after the scheduler's final pass, because terminal-slot removal
   performs no further pass. A reader-born event on the RT path also arms the
   worker so that the shell cannot leave that event parked in the deferred bus.
+
+### Terminal failures
+
+`TrackFailureKind` is the audio owner's inline classification across the
+prepared-source, render, and PCM-consumer seams. It preserves a decoder's
+`DecodeErrorKind`, a recreation byte offset, source cancellation, unmarked
+channel closure, or an adapter-local render failure. `TrackStep::Failed` and
+the PCM failure marker carry that classification unchanged; they never become
+natural EOF.
+
+`AudioReadError::Stream` carries only a static operation name and a `Copy`
+`FailureSource`. That source distinguishes a producer marker read during
+playback, one consumed while staging a seek, and producer closure without a
+marker. Once consumed, a terminal failure remains the consumer's cause through
+a later seek. A drained ring with a released producer and no terminal marker
+reports `ChannelClosed`, including for a nonblocking reader.
+
+The producer retains an original heap-owning decode error in its terminal FSM
+state. `finish_deferred` or off-RT teardown formats its diagnostic; the PCM
+consumer constructs and drops only the inline stream error on the RT path.
+
+Terminal-failure contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-audio).
 
 ### Preload gate
 

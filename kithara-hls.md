@@ -186,12 +186,25 @@ stop the virtual clock. Outside Flash it is the ordinary Tokio hand-off.
 carries the failure mode. The init is enqueued at the queue front so the demuxer
 has the container header before any media segment.
 
-While declared but unsized (`init_size() == 0`), `read_at` on the fresh-activation
-frame (`served_from() == 0`) holds reads pending until the commit sizes it — the
-init prefix is reserved for the init, not media; a terminally failed init
-(`init_failed`) releases the reservation so the read errors instead of hanging. A
-switched-in variant's init is orphaned in natural space, so its reads are not
-gated here.
+Init and media use the same `Segment` acquisition and slot-settlement
+algorithm. The existing attempt budget settles a permanent local acquisition
+obstruction as `Failed` and wakes readiness; a successful acquisition resets
+its counter, and a live `TmpClaimed` writer keeps its existing exemption.
+`Loaded` and `Failed` slots stay out of the fetch plan. Init and owed-media
+priorities, plan revisions, and cancellation admission remain owned by that
+same fetch plan.
+
+While declared but unsized (`init_size() == 0`), the fresh-activation frame
+(`served_from() == 0`) reserves the init prefix for the declared init. Reads
+remain pending until commit supplies its size. A terminally failed init retains
+ownership of its prefix whether sized or unsized: raw reads remain pending
+without returning media bytes, while range polling and waiting report
+`SegmentUnavailable`. Loaded media must not satisfy the prefix or turn failure
+into successful EOF. The same init ownership governs reads, readiness, failure
+coverage and reader demand. A switched-in
+variant's init is orphaned in natural space, so its reads are not gated here.
+
+Init acquisition and reader contract source: [revision `c21f986c24d1`](https://github.com/zvuk/kithara/tree/c21f986c24d1aba9af65e6b4e4f51c56a7572243/crates/kithara-hls).
 
 `HlsVariant::header_byte_range` (alias `format_change_segment_range`) is the one
 answer to "what does a demuxer re-read to re-establish container state after a

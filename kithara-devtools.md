@@ -346,14 +346,22 @@ fallback rule: a fork whose two sides walk alike chains of the workspace's own
 functions means one job has two execution paths. Calls resolve from source alone
 (paths, imports, lexically scoped receiver and field types followed through
 `Deref`, trait objects up to a target bound), so an unresolved call cuts a chain
-instead of inventing an edge. A type is known by its name within its crate, so two
-types of one name in one crate share methods. The coverage list of private
+instead of inventing an edge. Resolution carries qualified declaration paths and
+instantiated generic arguments, so same-named types, aliases, traits and enums in
+different modules keep their calls separate. Module aliases and field types use
+their declaration scope. Canonical standard-container operations project their
+supported payloads; custom and shadowed types use their workspace declarations.
+An unknown receiver supplies no edge by method name alone; source-declared `cfg`
+alternatives retain their argument mappings. The coverage list of private
 functions that no resolved call reaches keeps the blind spots visible;
 `macro_rules!` bodies and derive output stay unexpanded, and `#[test]` functions
 and `#[cfg(test)]` items are skipped in every profile. The thresholds are code
 defaults and the repository adds no `[chains]` table, so the defaults stay the only
 source. A row is a candidate, not a verdict: what selects each side decides whether
 it is a fallback or two domain paths.
+
+Qualified declaration and receiver contract: [PR #587 source
+`ea8fb12aa56f`](https://github.com/zvuk/kithara/tree/ea8fb12aa56f10e03dd9cfa9008642c8cd5e0dae/crates/kithara-devtools/src/similarity/chains).
 
 ## Quality Lab ownership
 

@@ -185,16 +185,28 @@ Virtualized waits:
 - A `sync::Condvar` waiter registers its engine entry **before** releasing the domain guard, so a
   predicate change plus notify is serialized after the entry — no lost wake. The caller re-checks
   its predicate after re-acquiring.
-- `tokio::task::yield_now()` is engine-backed (a quiescence yield-waiter) only inside an ambient
-  flash test, a plain scheduler yield otherwise: its grant needs `active_async == 0`, which a
-  non-ambient task can never reach while holding its own slot across the yield.
+- `tokio::task::yield_now()` is engine-backed only inside an ambient Flash test and
+  is the cooperative wait of a loop that has no work until another participant
+  progresses. Outside ambient Flash it is an ordinary scheduler yield. Its sibling
+  `tokio::task::yield_runnable()` hands back one scheduler turn while the task still
+  has work: it self-wakes before returning `Pending`, so the task gate retains its
+  async slot across the re-poll. `thread::yield_runnable()` is the synchronous
+  fairness yield and retains the dedicated thread's active credit. The runnable
+  forms do not register engine yield waiters or release participant credit. Real
+  I/O still follows the separate paced-clock rule below.
 
-Sharper advance rule: **the clock must not advance while anything is runnable at the current
-instant, and a pending yield-waiter IS runnable-now.** When every parked timed waiter is an
-event-driven thread park (a watchdog, no real timer), the engine drains yield-waiters at the
-current instant instead of jumping to a watchdog deadline. With a real timed or condvar waiter
-present the clock advances normally, draining yielders on the jump; a yielder that cannot progress
-re-parks-timed, emptying the yield set, so this never livelocks.
+A cooperative yield re-checks at the current instant when every timed waiter is
+a `ParkRole::Backstop` under an event edge, or no timed waiter exists: crossing a
+backstop would reveal no new work. A required `ParkRole::Deadline` instead owes
+the clock a stop, including a thread gate's poll deadline. The normal advance
+rule reaches the selected deadline and wakes the yielders with it; unpaced
+selection prefers required deadlines, while real I/O pacing uses the earliest
+timed waiter and preserves its real-time debt. Each granted waiter retains its
+receipt credit, so a pollable grant stops further advance until consumed or
+dropped. A fairness yield with work in hand uses `yield_runnable` and retains its
+participant slot instead of registering a quiescent yield waiter.
+
+Runnable-yield and deadline contracts: [source revision `0ed6885b`](https://github.com/zvuk/kithara/tree/0ed6885b300118ecb91d435d5eb27a3ae5ea4f18/crates/kithara-platform).
 
 Async counterpart: **a task no live thread can poll must not pin the clock.** A
 synchronous wrapped wait inside a poll (a BRIDGED wait) releases that poll's own

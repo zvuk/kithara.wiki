@@ -175,9 +175,13 @@ re-dispatch, and a stale prefix must not resurrect behind the target.
 When the downloader's `soft_timeout` marks an in-flight slot stalled it wakes the
 peer immediately so `reconcile_escape` can move off that variant; a stalled reader
 produces no progress wake. Reader progress reaches the peer through one forwarding
-task delivering at most one wake before an ambient-aware cooperative yield:
-draining that stream continuously would keep a Flash async participant active and
-stop the virtual clock. Outside Flash it is the ordinary Tokio hand-off.
+task delivering at most one wake before `yield_runnable()` hands back a scheduler
+turn. A reader edge stored during that turn is still work in hand, so Flash retains
+the task's participant slot across the re-poll. The task releases its slot when
+the next notification wait is pending and no work remains. Outside Flash the yield
+is the ordinary Tokio hand-off.
+
+Reader-wake fairness contract: [source revision `0ed6885b`](https://github.com/zvuk/kithara/tree/0ed6885b300118ecb91d435d5eb27a3ae5ea4f18/crates/kithara-hls).
 
 ## Variant Init, Header Range, Probe Rebuild
 

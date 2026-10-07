@@ -194,6 +194,24 @@ discontinuity, and stretch changes output frame count, never
 `PreparedAudioLane` carries it, so there is no second route for load to reach a
 node.
 
+## Worker Thread Class
+The `PlayWorker` dispatcher thread refills every deck's output ring, and a ring
+drains while that thread waits for a CPU. On a busy machine an ordinary thread
+can stay runnable without a CPU for longer than the ring lasts: in zvuk/kithara#606
+the worker waited 327–366 ms in one run-queue stretch against a ring of about
+261 ms, with no logic stall. So `PlayWorker` builds its dispatcher with
+`ThreadClass::AudioFeed` ([kithara-platform](kithara-platform),
+[kithara-worker](kithara-worker)).
+
+Whether the OS grants it is the deployment's policy. When it refuses,
+`PlaybackObserver` logs one warning and playback continues at the default
+class; that is the designed degraded mode, and a busy machine can then starve
+the rings again. A Linux deployment grants the class by giving the process
+`RLIMIT_NICE` of at least 36 (for example `docker run --ulimit nice=40:40`, the
+limit Android's init grants its processes) or `CAP_SYS_NICE`. The CI runner
+containers carry `--ulimit nice=40:40` (zvuk/kithara#610). Contract: [source
+revision `deaafda65`](https://github.com/zvuk/kithara/tree/deaafda659d848284dcc12b4ea5a67c7e587ea8a/crates/kithara-play).
+
 ## Configuration document
 
 `PlayerConfig<S>` is this crate's one player configuration, tunables and

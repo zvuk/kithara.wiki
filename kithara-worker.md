@@ -57,6 +57,18 @@ command. Handle drop enqueues removal before releasing its reservation, so an
 immediate replacement is ordered after that removal and queued task ownership
 cannot exceed the configured limit.
 
+**The scheduler thread claims its class before its first pass.**
+`DispatcherConfig::thread_class` (default `Normal`) is set by the code that
+builds the dispatcher, because the class follows from what its tasks feed; it
+is not a configuration document key. The thread asks for it through
+`kithara-platform` before any task runs, so no task ever runs on a thread
+scheduled below what its work needs, and emits the `thread_class` probe
+(`audio_feed`, `granted`). A refusal is a designed degraded mode, not an error:
+the dispatcher reports `Event::ThreadClassRefused { class, error }` to its
+observer once and keeps scheduling at the class the thread started with. The
+domain observer decides how loudly to say so. Contract: [source revision
+`deaafda65`](https://github.com/zvuk/kithara/tree/deaafda659d848284dcc12b4ea5a67c7e587ea8a/crates/kithara-worker).
+
 Real-time domain code stays on its dedicated callback or scheduler path and
 must not submit blocking work there. A domain `Task::tick` may delegate to an
 inherent method carrying that domain's real-time sanitizer annotation; the base

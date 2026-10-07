@@ -72,6 +72,20 @@ affinity bug stays invisible until it runs in a browser.
 `time` / `fs` / `process`. This crate is the sole sanctioned holder of a direct `tokio`
 dependency (`arch.tokio_dep_quarantine`); consumers route through the platform spawn chokepoints.
 
+**A thread asks for its own scheduling class.** `thread::set_current_class` takes
+a `ThreadClass` and applies it to the calling thread only, so the code that
+knows what a thread feeds decides its class, and no thread changes another's.
+`Normal` requests nothing. `AudioFeed` is for a thread that keeps an audio
+output buffer filled ahead of the device, at the priority each platform gives
+its own media playback threads: nice -16 on Linux and Android (Android's
+`THREAD_PRIORITY_AUDIO`), the user-interactive QoS class on Apple, the MMCSS
+"Audio" task on Windows, and nothing on wasm, where browsers expose no thread
+scheduling. The OS answer is returned, never swallowed. Linux lowers a nice
+value only within the process's `RLIMIT_NICE` (20 minus the lowest nice it
+allows, so -16 needs at least 36) or with `CAP_SYS_NICE`; a refused thread
+keeps the class it started with. Thread class contract: [source revision
+`deaafda65`](https://github.com/zvuk/kithara/tree/deaafda659d848284dcc12b4ea5a67c7e587ea8a/crates/kithara-platform).
+
 ## Time
 
 `time::{sleep, timeout, Instant, Duration, SystemTime}` is the single clock chokepoint, and

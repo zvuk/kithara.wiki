@@ -160,8 +160,8 @@ feature still enables its own smoother dependency.
   source/output frame limits; the conformance suite exercises its minimum, unity and maximum
   requests and rejects extreme in-shape ratios before backend access.
 - Bungee on iOS is opt-in. Its CMake C++ build must see `IPHONEOS_DEPLOYMENT_TARGET`; `xtask apple`
-  exports the value from `[workspace.metadata.apple] deployment-target` before invoking
-  `cargo swift package`. Preserve the same env for manual `-F stretch-bungee` Apple builds.
+  exports the value from `[workspace.metadata.apple] deployment-target` into the cargo build of
+  each Apple target. Preserve the same env for manual `-F stretch-bungee` Apple builds.
 
 ## Adding a backend
 

@@ -185,6 +185,24 @@ What is not visible there:
 
 ## Compiler-cache backend
 
+Every build, local or CI, compiles Rust through kache, with sccache as its
+fallback for what kache hands on: links and the compiles it declines. kache
+keys a compile without the checkout's path and without the full set of `CARGO_*`
+variables, so two worktrees or two runner slots at one revision share their
+entries; sccache keyed on both and split them. Each CI lane writes its own
+kache configuration and stops its daemon when the lane ends, so queued uploads
+finish. All jobs read one kache remote under the trusted scope's bucket. Only
+a protected branch's push writes it; any other credential reads it read-only,
+because the store would refuse those writes and kache would retry each one.
+
+C and C++ build scripts reach kache without naming it as their compiler. cc-rs
+puts it in front of a C compile itself when it is the Rust wrapper. A CMake
+build takes it as `CMAKE_<LANG>_COMPILER_LAUNCHER`. The compiler CMake records
+must stay the real one. CI build directories are shared between jobs with and
+without kache. When the recorded compiler changes, CMake deletes its cache and
+configures again without the flags cmake-rs passes, `-fPIC` among them, and the
+objects no longer link. A launcher change does not reset the cache.
+
 Independent `sccache` processes cannot reliably share a disk backend while they
 remain running, because each process holds its own cache index. CI therefore uses
 a host-local S3-compatible backend for compiler artifacts. The backend is
@@ -205,7 +223,10 @@ The compiler cache sits under its own prefix and has no age rule. An age rule
 measures an entry's write, and a hit does not renew it, so it would expire
 first the entries every build reads. The evictor keeps that layer under the
 scope's quota by last use instead. It learns of reads from the store's audit
-log, delivered on the container's loopback so no job can post to it. It keeps
+log, delivered on the container's loopback so no job can post to it. The
+evictor listens before the store starts, because the store checks its audit
+target only once, at startup, and a target it could not reach then stays
+disabled. A kache manifest and its pack count as one entry and leave together. It keeps
 each scope's record of last use in a bucket outside every quota, so a restart
 does not forget what the fleet reads. Nothing is evicted until a bucket holds
 four fifths of its quota; a pass then removes the entries used longest ago

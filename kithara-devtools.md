@@ -191,9 +191,12 @@ keys a compile without the checkout's path and without the full set of `CARGO_*`
 variables, so two worktrees or two runner slots at one revision share their
 entries; sccache keyed on both and split them. Each CI lane writes its own
 kache configuration and stops its daemon when the lane ends, so queued uploads
-finish. All jobs read one kache remote under the trusted scope's bucket. Only
-a protected branch's push writes it; any other credential reads it read-only,
-because the store would refuse those writes and kache would retry each one.
+finish. A job's kache remote is its own scope's bucket under the `kache/`
+prefix, beside sccache's: each scope reads and writes what its own jobs
+compiled and never reaches another scope's. kache keeps a GitHub Actions or
+GitLab CI job read-only unless it is a push to a protected branch, so the
+compilations a lane runs see no CI system; the scope's credentials and bucket
+decide what a job may write.
 
 C and C++ build scripts reach kache without naming it as their compiler. cc-rs
 puts it in front of a C compile itself when it is the Rust wrapper. A CMake

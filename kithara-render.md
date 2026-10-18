@@ -29,6 +29,15 @@ Neighbours own the rest:
   sized by `PlayWorkerConfig::lane_capacity` (128 by default), and the player
   holds the lane's `Sender`.
 
+## Playback buffer geometry
+
+`StreamShape::playback_buffers` sizes the preload and PCM ring to cover the
+maximum callback block even when it exceeds one render quantum. Without an
+application response deadline, it retains the lane's default buffering above
+that minimum so ordinary playback has producer scheduling headroom. An explicit
+deadline uses the minimum geometry and rejects a shape whose worst-case
+response exceeds the budget; it does not silently enlarge the deadline.
+
 ## Dependency boundary
 
 The crate depends on the engine layer (`kithara-audio`, `kithara-effects`,

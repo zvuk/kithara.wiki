@@ -1,6 +1,6 @@
 # kithara-mpa
 
-Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvuk/kithara/tree/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-mpa). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/19ca073f23c8e40afd04d1b40c1899821afc7661/crates/kithara-mpa/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `9690c07bc8`](https://github.com/zvuk/kithara/tree/9690c07bc8c0102c6e4a4c5e13171a72ebe976a3/crates/kithara-mpa). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/9690c07bc8c0102c6e4a4c5e13171a72ebe976a3/crates/kithara-mpa/README.md) · [All crates](Crates).
 
 ## Why this fork exists
 
@@ -42,6 +42,13 @@ seek transactionality remains a separate concern.
 rollback — see `reseek_to_resume` there, keyed on `FORMAT_ID_MP1/MP2/MP3`. The two
 mechanisms are exclusive: running both discards the exact rollback.
 
+Layer III streams retain the decoder's intrinsic 529-frame priming even when
+encoder delay metadata is absent or zero. The demuxer publishes that delay in
+its native timestamps and trim; a missing Xing header does not make the delay
+zero. This does not infer encoder padding or an exact gapless duration.
+Decoded PCM keeps its canonical frame coordinates, while each decoder adapter
+owns the translation from the demuxer's native timeline to its media origin.
+
 ## Relationship to upstream
 
 Base: `symphonia-bundle-mp3` 0.6.0 (byte-identical to git rev
@@ -52,6 +59,8 @@ stack and rebasing this fork are one job, not two.
 Files are vendored verbatim except for:
 
 - the rollback delta above;
+- rejecting a headerless VBR duration extrapolated from one frame;
+- retaining intrinsic Layer III priming when encoder delay is absent or zero;
 - `log` -> `tracing`;
 - comment cleanup required by the workspace lint policy; the MPL notices stay
   intact as legal comment headers;
@@ -70,8 +79,8 @@ upstream and the demuxer needs them.
 
 To rebase onto a new upstream release, diff `src/` against that release's
 `symphonia-bundle-mp3/src/` — `demuxer.rs` plus `tags.rs` against upstream's
-`demuxer.rs` — and keep only the rollback delta. The lint-forced changes above
-are already drift; do not add more.
+`demuxer.rs` — and preserve the rollback, headerless-duration and intrinsic
+priming contracts above. Keep the lint-forced changes as well.
 
 The fork can be retired only when an upstream release preserves this rollback contract and the Kithara regressions pass. Upstream work is tracked in repository issues.
 

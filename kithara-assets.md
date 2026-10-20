@@ -7,11 +7,11 @@ Documentation reviewed from [source revision `b22a87c8c`](https://github.com/zvu
 
 `kithara-assets` owns `AssetEvent` and `EvictReason`, the public event vocabulary for cache commits, failures, and evictions.
 
-Capabilities come from the base store and gate every decorator per call:
-`DiskAssetStore` reports `Capabilities::all()`, `MemAssetStore` only
-`CACHE | PROCESSING`. Eviction and lease/pin logic are therefore inert on a
-memory store, where `max_bytes` is enforced by the cache instead (see "Memory
-byte bound").
+Capabilities come from the base store and gate eviction and lease/pin logic:
+`DiskAssetStore` reports `Capabilities::all()` (`EVICT | LEASE`), while
+`MemAssetStore` reports `Capabilities::empty()`. Eviction and lease/pin logic
+are therefore inert on a memory store, where `max_bytes` is enforced by the
+cache instead (see "Memory byte bound").
 
 Every growable byte buffer comes from the application-owned `PoolRegion<S>`, whose
 clones share one hard overall budget: there is no global pool, implicit default, or
@@ -75,8 +75,9 @@ store neither rewrites it nor falls back to another layout (`hostile_layout.rs`)
 
 ## Decorator chain
 
-A decorator becomes a transparent pass-through for an absolute `ResourceKey` and
-whenever its capability bit is absent. A handle opened through `LeaseAssets` pins its
+Decorators pass through an absolute `ResourceKey`. `EvictAssets` and `LeaseAssets`
+also pass through when their capability bit is absent; caching and processing have
+no capability gate. A handle opened through `LeaseAssets` pins its
 `asset_root` for the handle's lifetime. Abandoning a `LeaseWriter` without
 committing removes the partial resource; an explicit `fail(reason)` keeps it
 observable through `resource_state` instead. `retain()` on a cached handle pins it

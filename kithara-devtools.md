@@ -15,9 +15,40 @@ the code nor a test already states.
 `cargo metadata --no-deps`, parse the project and similarity configs, and retain
 the metadata. `Ctx::new` builds a metadata-less context: a command reaching
 `ctx.metadata()` there gets an error instead of a second shell-out to cargo.
-Commands take `&Ctx` and must not re-resolve the root or re-parse config. The one
-sanctioned exception is `common::walker` — the scoped walkers reload
-`ProjectConfig` themselves because the lint namespaces run without a `Ctx`.
+The lint, manifest, Clippy, test and health dispatch paths use the supplied
+context as their workspace owner, even when the adapter starts elsewhere.
+Configuration and source selection use its root and Cargo metadata; relative
+reports and health output paths resolve from that root, and child commands use it
+as their working directory. These paths do not change the process working
+directory or substitute the dependency's checkout. Scoped walkers still load
+`ProjectConfig` from the selected root for workspace-scan policy; they do not
+discover another root.
+
+An explicit manifest is canonicalized before initial metadata runs, with its
+parent as the child working directory. A caller's unrelated Cargo configuration
+cannot select another workspace. A configured, selected dependency-direction
+check resolves the graph from that same manifest; empty-workspace startup keeps
+the dependency-free metadata path.
+
+Cargo workspace membership, manifest directories and declared target roots own
+package scope and internal dependency classification. A root package and a member
+whose directory differs from its Cargo name retain their package identity, as do
+renamed dependencies. Explicit paths retain their requested scope after
+exclusions; unrelated vendored packages do not become members through a name
+prefix. Root-level targets use the shared module-declaration resolver to follow
+sibling modules and `#[path]` declarations without scanning unrelated orphan or
+vendor trees. README checks read the selected package's effective name, license and
+publish metadata, including workspace inheritance. No selected README means no
+requirement for unrelated workspace-level license metadata.
+
+Declared README paths determine their canonical package owners, including paths
+outside a package directory; multiple declaring owners remain an error. Health
+passes each selected member's absolute manifest to machete so an included parent
+does not reintroduce an excluded nested member.
+
+These portable command and configuration additions are reviewed against [source
+revision `bc240d5c0ab186b32c6fbe61d02fa6c66bceb5bf`](https://github.com/zvuk/kithara/tree/bc240d5c0ab186b32c6fbe61d02fa6c66bceb5bf/crates/kithara-devtools).
+Optional analyzers retain their own documented scope.
 
 ## Configuration contract
 
@@ -25,7 +56,21 @@ sanctioned exception is `common::walker` — the scoped walkers reload
 not a fallback chain, and `init` scaffolds it plus empty per-namespace baselines.
 `project.name` is derived from cargo metadata when absent; it is a human-facing
 label (report titles, temp-dir prefixes), so that derivation is a sanctioned
-user-facing default rather than state resolution.
+user-facing default rather than state resolution. Malformed selected project or
+namespace configuration is an error, with the selected path retained in context.
+
+Generic Rust checks remain available with neutral defaults. Arc/platform and Tokio
+ownership, cancellation, smoothing, Firewheel and Kithara-specific derive contracts
+require explicit subjects or enable/owner settings in the existing arch/idioms
+configuration. Kithara declares its own policy there; consumers do not inherit it
+from the tooling dependency's checkout.
+
+`[clippy].macos_features` defaults to an empty list; a project explicitly selects
+its native product features. Test lanes and health stages keep the selected
+project's existing command and tool configuration. Supported external lint and
+manifest checks can run locked and offline after their pinned tooling,
+executables, lockfile and dependencies have been prepared, without an adjacent
+Kithara checkout. This does not extend portability to every optional analyzer.
 
 **`[ext]` ownership rule.** The core schema names generic concerns only. A project
 may fill those generic shapes with its own values, but a concern needing
@@ -43,12 +88,18 @@ path, or a name for `PATH` to resolve — and defaults to the role name, so a
 project that installs the expected tools configures nothing. `pin`, when
 given, names the `.config/ci-pins.toml` key that fixes the version; the
 consuming bin cross-checks the two so a role cannot claim a pin that does not
-exist. Version-control programs and the Rust toolchain are deliberately absent:
-`git`, `cargo`, `gh` and `rustup` are the ground a project stands on, and a
-config able to redirect them is a hazard, not a feature.
+exist. A role affects only call sites that request it. Clippy resolves its
+`cargo` child and health resolves each stage program through this table. Test
+lanes keep their configured runner selection; the Cargo metadata query that loads
+`Ctx` remains separate from these child-tool roles.
 
-`[workspace-scan] exclude` globs apply in the scoped walkers only; raw `.rs`
-discovery stays a pure directory walk.
+`[workspace-scan].default_roots` defaults to `[]`, selecting Cargo target
+roots for an unscoped consumer scan. A project can explicitly select its default
+scan domain: Kithara uses `["crates"]` to preserve its prior domain without new
+suppressions or baseline entries. Explicit package or path selection overrides
+those defaults. Existing `WorkspaceSources` additions for tests and xtask remain
+in place. `[workspace-scan].exclude` globs apply in the scoped walkers only; raw
+`.rs` discovery stays a pure directory walk.
 
 The nextest profile named by `[perf]` must expose a JUnit path — the perf matrix
 copies that report out of the target directory into the run data — and a lane

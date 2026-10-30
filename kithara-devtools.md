@@ -101,9 +101,27 @@ those defaults. Existing `WorkspaceSources` additions for tests and xtask remain
 in place. `[workspace-scan].exclude` globs apply in the scoped walkers only; raw
 `.rs` discovery stays a pure directory walk.
 
-The nextest profile named by `[perf]` must expose a JUnit path — the perf matrix
-copies that report out of the target directory into the run data — and a lane
-without one is skipped and fails the command.
+The perf matrix owns its declared selection, clean committed source and retained
+configuration provenance, and independent invocation receipts. Each invocation
+owns isolated output locations; its derived nextest configuration changes only
+those destinations, keeping overlapping producers from using the same JUnit
+anchor. Source, configuration and mode overrides cannot substitute another
+subject for the recorded one. Unknown custom profiles are rejected; nextest's
+built-in `default` and `default-miri` profiles need no local declaration.
+
+The canonical primary-evidence validator owns exact inventory and JUnit
+completeness. Every requested lane and repetition must account for its selected
+tests without failed or retried cases. Slow reports use the maximum duration so
+a fast median cannot hide a violating repetition, and threshold checking rejects
+equality as well as exceedance. Derived reports and their consumers revalidate
+raw evidence rather than trusting a saved verdict.
+
+This contract establishes the declared measurement selection. It supplies no
+actual per-test clock, CPU or virtual-time evidence, grants no timing exemption,
+and does not establish whole-suite acceptance.
+
+Suite-measurement evidence contract reviewed against [source revision
+`2013fff4d224`](https://github.com/zvuk/kithara/tree/2013fff4d224e519b70087ba40eaea02d9ca9f80/crates/kithara-devtools/src/perf).
 
 `[quality.assessment]` declares only project-specific deep-stage execution: no
 source relationships and no metric values, because delegated commands keep their

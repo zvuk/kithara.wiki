@@ -1,12 +1,13 @@
 # kithara-dsp
 
-Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvuk/kithara/tree/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/4a470dd2c027ef4bf6b64068941d61ddda38dfa4/crates/kithara-dsp/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `2769d725d`](https://github.com/zvuk/kithara/tree/2769d725d6ccbc39308badd7bc09ed337011ac4a/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/2769d725d6ccbc39308badd7bc09ed337011ac4a/crates/kithara-dsp/README.md) · [All crates](Crates).
 
-Vector DSP kernels over planar `f32` slices (layout, sanitize, downmix, biquad
-cascades, window interpolation, the real FFT with bin magnitude and phase,
-autocorrelation and the sum of squares), plus the one import path for
-firewheel's fade, mix and smoothing helpers and for the `biquad` crate's
-filter designs.
+Vector DSP kernels over planar `f32` slices (layout, sanitize, downmix,
+element-wise arithmetic and fade gains, biquad cascades, window interpolation,
+the real FFT with bin magnitude and phase, autocorrelation and the sum of
+squares), a planar delay line whose frame history comes from the caller's
+`kithara-bufpool` region, plus the one import path for firewheel's fade, mix
+and smoothing helpers and for the `biquad` crate's filter designs.
 
 ## Purpose
 
@@ -56,6 +57,13 @@ contract, one window and one downmix serve every analyzer.
 - `filter::{Coefficients, Type, Hertz, Errors}` re-export the `biquad` crate's
   RBJ cookbook designs as the one import path; the crate designs, `Biquad`
   executes.
+- `filter::FilterError` says why a biquad refused: `Parameters` when `retune`
+  gets a coefficient that is not finite in `f32` or a pole outside the unit
+  circle, `Setup` when the platform refuses the filter in `new`, and `Shape`
+  for every count mismatch (`channels × sections` overflowing in `new`, a
+  section out of range in `retune`, planes that do not match or cover the
+  range in `process`, a `levels` length other than the channel count in
+  `settle`, other counts in `copy_state`).
 - `interp::interpolate(method, window, positions, output)` reads a window at
   fractional positions with `interp::Interpolation` (linear, quadratic,
   Hermite, Watte). `Interpolation::padding()` names the frames a method reads
@@ -66,6 +74,13 @@ contract, one window and one downmix serve every analyzer.
   `frames` frames, then holding `to`. Offsets, the rest of a ramp and a block
   of positions come from the closed form, so a split block advances like one
   block and the ramp lands on `to` exactly.
+- `interp::quadratic(taps, fraction)` evaluates the parabola through
+  `[previous, current, next]` at `fraction` from the current tap toward the
+  next, in `f64`, rounded once to `f32`, without adding the fraction to a
+  window index. `interp::sinc_hann_weight(distance, cutoff, window_radius)` is
+  the sinc `sin(π·d·cutoff)/(π·d)` (`cutoff` at `d = 0`) times the Hann window
+  `(1 + cos(π·d/window_radius))/2`; callers supply finite distances inside the
+  radius and a cutoff in `(0, 1]`.
 - `downmix(interleaved, channels, mono)` averages each whole interleaved
   frame into one mono sample and returns the frames written: the whole
   frames both slices hold. One channel copies, two run the pair kernel
@@ -73,11 +88,35 @@ contract, one window and one downmix serve every analyzer.
   `1/N`; every path writes the bits of that scalar formula.
 - `sum_squares(samples)` reduces a slice to `Σx²`; an empty slice is `+0.0`,
   and the result stays within `N·ε·Σx²` of the `f64` sum.
+- The element-wise kernels `ramp`, `div`, `scale_in_place`, `affine`, `sub`,
+  `scale_add`, `mul_add`, `add` and `multiply_in_place` compose vector fades
+  and gains. A kernel over one slice covers it whole; one over several runs
+  over their common prefix and leaves every sample past it untouched; each
+  returns the length it wrote. `ramp(output, start, step)` writes
+  `start + i·step`, rounded once while `i` stays below 2²⁴. `div` and
+  `scale_in_place` are correctly rounded IEEE `x / d` and `x · g`, and
+  `multiply_in_place(samples, gains)` is the correctly rounded `x · g` without
+  FMA. `sub` (`x −= y`) and `add` (`acc += x`) are correctly rounded.
+  `mul_add` (`acc += x·y`) rounds once; `affine` (`x·scale + offset`) and
+  `scale_add` (`acc += x·gain`) stay within 1 ulp of the exact value, also on
+  a cancelling triple where a separately rounded product loses the whole
+  result. None sanitizes: signed zeros, infinities and `NaN` carry through,
+  with unspecified `NaN` payloads. None allocates.
+- `fade::gains(curve, positions, outgoing, incoming)` writes the outgoing and
+  incoming gains of `curve` at each progress, as
+  `FadeCurve::compute_gains_0_to_1` defines them, over the common prefix of
+  the three slices, and returns its length. Progress at or below `10⁻⁵` gives
+  exactly `(1, 0)`, at or above `0.99999` exactly `(0, 1)`. Between them the
+  equal-power curves stay within 2 ulp of their `f64` values at the same
+  `f32` angle `π/2·u`, `SquareRoot` and `Linear` within 1 ulp.
+  `fade::gains_at(curve, position)` returns one pair, bit-identical to
+  `gains`. Neither allocates.
 - `spectrum::FftLen` is a length `f·2ⁿ` with `f ∈ {1, 3, 5, 15}` and
   `n ≥ 4`. `FftLen::new` is `const` and refuses any other length with
   `SpectrumError::Length`; `bins()` is `N/2 + 1`.
 - `spectrum::Fft::new(len)` plans the transform and a symmetric Hann table
-  (denominator `N − 1`). `spectrum(pools)` builds a `Spectrum` — `bins()`
+  (denominator `N − 1`), `SpectrumError::Setup` when the backend cannot build
+  the transform. `spectrum(pools)` builds a `Spectrum` — `bins()`
   real and imaginary parts and the frame buffer the transform works in —
   whose sample planes come from the caller's `kithara-bufpool` region,
   `PoolError` when they do not fit; off Apple it also allocates realfft's
@@ -107,10 +146,32 @@ contract, one window and one downmix serve every analyzer.
   `kithara-waveform` names the length in parameters it serves without its
   analyzer. `kithara-beat` and `kithara-waveform` turn the feature on with
   their `dsp`.
+- `delay::DelayLine` is planar frame history with one write cursor shared by
+  every channel; it is not behind the `spectrum` feature.
+  `new(channels, capacity, pools)` takes `channels × capacity` samples once
+  from the caller's `kithara-bufpool` region, `PoolError` when the product
+  overflows or does not fit; a fresh line holds silence, also on storage a
+  dropped line gave back. `tap(frames)` makes a `delay::Tap` of
+  `1..=capacity` frames, whole or fractional, and refuses anything else,
+  `NaN` and infinities included, with `DelayError::OutOfRange`. Reads come
+  before the write of the same frames: `read(channel, tap, output)` fills
+  `output` from the frame written `d` frames before the next write, a whole
+  tap as a plain copy and a fractional one as the chord
+  `newer + fraction · (older − newer)`, one `f32` fused multiply-add on the
+  rounded difference. An `output` longer than `Tap::whole`, or a channel out
+  of range, is `DelayError::Shape`; a tap made by a longer line that reaches
+  past this one is `OutOfRange`; `output` stays untouched on either. A
+  feedback loop therefore runs in spans no longer than its delay.
+  `write(planes, range)` appends `range` of every plane as the newest frames
+  and keeps the last `capacity` frames of a longer range; a plane count other
+  than the channel count, or a plane that does not cover `range`, is `Shape`
+  and writes nothing. Draining is a write of silent planes, and `reset`
+  returns every frame to silence and the cursor to its first slot. `read`,
+  `write` and `reset` do not allocate.
 - Nothing panics, and only `filter::Biquad::new`, `spectrum::Fft::new` and,
   off Apple, `Fft::spectrum` allocate; `Fft::spectrum` takes its sample
-  planes, and `spectrum::Autocorrelation::new` its padding, from the caller's
-  region. The crate is `#![forbid(unsafe_code)]`
+  planes, `spectrum::Autocorrelation::new` its padding and
+  `delay::DelayLine::new` its frame history from the caller's region. The crate is `#![forbid(unsafe_code)]`
   and denies `clippy::indexing_slicing`, `clippy::arithmetic_side_effects`
   and `clippy::panic`.
 
@@ -121,7 +182,7 @@ Backends are private modules chosen by `cfg`; callers never name one.
 | Channels | macOS, iOS | everything else | wasm32 |
 | --- | --- | --- | --- |
 | 1 | `copy_from_slice` | `copy_from_slice` | `copy_from_slice` |
-| 2 | vDSP `ztoc`/`ctoz` through `kithara-apple` (the only `unsafe`) | `fearless_simd` at the best level the CPU reports | `fearless_simd`, `+simd128` fixed at compile time |
+| 2 | vDSP `ztoc`/`ctoz` through `kithara-apple`, which holds the `unsafe` of every vDSP call | `fearless_simd` at the best level the CPU reports | `fearless_simd`, `+simd128` fixed at compile time |
 | 3+ | scalar strided copy, four frames per iteration | same | same |
 | `sanitize` | `fearless_simd` | `fearless_simd` | `fearless_simd` |
 | biquad cascade | vDSP `biquadm` through `kithara-apple` | `fearless_simd` direct form I, channels across lanes | same |
@@ -129,10 +190,14 @@ Backends are private modules chosen by `cfg`; callers never name one.
 | peak (silence rule) | vDSP `maxmgv` | `fearless_simd` | `fearless_simd` |
 | real FFT | vDSP `DFT_zrop` through `kithara-apple`, the frame split into even and odd samples in 64-byte-aligned pool planes | `realfft` even-length transform planned with `rustfft` | same |
 | window | vDSP `vmul` | `fearless_simd` | same |
-| bin magnitude, bin phase | `fearless_simd` (NEON); phase through a polynomial `atan2` | same | same |
+| bin magnitude, bin phase | `fearless_simd`; phase through a polynomial `atan2` | same | same |
 | autocorrelation | vDSP `conv` | `fearless_simd` dot product per lag | same |
 | sum of squares | vDSP `svesq` | `fearless_simd` | same |
 | downmix | 2 channels: vDSP `vasm`; 1: copy; 3+: scalar sum × `1/N` | 2 channels: `fearless_simd`; 1 and 3+ as on Apple | same |
+| `ramp`, `div`, `scale_in_place`, `mul_add` | `fearless_simd`, one kernel on every target; `scale_in_place` multiplies a single sample in scalar | same | same |
+| `affine`, `sub`, `scale_add`, `add`, `multiply_in_place` | vDSP `vsmsa`, `vsub`, `vsma`, `vadd`, `vmul` through `kithara-apple`; `multiply_in_place` with a one-element side multiplies in scalar | `fearless_simd` | same |
+| fade gains | `fearless_simd`; the equal-power angle rounds to `f32`, `cos` and `sin` run as `f64` polynomials on `[0, π/4]` (above it on `π/2 − x`) and round once | same | same |
+| delay line | no backend: `copy_from_slice` for writes and whole taps, a scalar `f32::mul_add` chord per frame for a fractional tap | same | same |
 
 On x86 the SIMD level is detected once per process; elsewhere it is fixed at
 compile time. The crate's unit tests run every pair backend (portable at the
@@ -183,6 +248,16 @@ real DFT also refuses planes off a 64-byte boundary (`RealDft::ALIGN` in
 their aligned windows, and the bins are then copied into the `Spectrum`:
 the result is a function of the frame alone, wherever the planes sit.
 
+**Why the delay line holds pooled storage and no `Clone`:** the
+`perf.prefer-primitive-pool` rule rejects primitive `Vec` storage in a product
+crate, so the history is a `SampleBuffer` taken from the caller's region, the
+same way `Autocorrelation::new` takes its padding, and `kithara-bufpool` is a
+regular dependency of the crate rather than part of `spectrum`. A pooled
+buffer has no region to clone from, so the line is not `Clone`. The
+fractional chord is computed in place rather than through
+`interp::interpolate`, because that reads one contiguous window and a ring
+span can wrap partway through.
+
 **Why the Apple FFT is vDSP:** on an Apple M3 Pro at `opt-level = "z"` the
 `kernels` bench measures `Fft::forward` at 1.31/2.91/4.00 µs for
 1024/3072/4096 points, against 1.89/5.54/7.23 µs for the same windowed frame
@@ -224,6 +299,17 @@ interpolates through `interp::interpolate` and places its positions with
 `sum_squares` over the bins of an `Fft`; it, `kithara-analysis`'s producer
 and its beat analyzer downmix through `downmix`.
 
+`kithara-render` mixes through the element-wise kernels: a track fade places
+its curve positions with `div` and `affine`, takes its gains from
+`fade::gains` and mixes with `mul_add` and `add`; a deck's output gain scales
+with `scale_in_place` once settled and `multiply_in_place` while it moves; the
+track gate, a track's fading tail read and a lane's jump fade scale with
+`multiply_in_place`, and a slot's tail sums with `add`. `kithara-host`'s
+master node scales the mix by its ducking gain with `multiply_in_place`.
+`kithara-warp`'s downsampling source sampler weighs its taps with
+`interp::sinc_hann_weight` at cutoff `1/speed`. Nothing on main uses
+`delay::DelayLine` yet.
+
 ## Facade over firewheel
 
 `kithara_dsp::fade::FadeCurve` and `kithara_dsp::param::*` (`SmoothedParam`,
@@ -234,10 +320,11 @@ directly; node, event and buffer APIs stay direct firewheel imports. A
 re-export can later become a local type of the same name without touching
 consumers.
 
-Crossfade gains in `kithara-host` (`crossfader_gain`) and `kithara-play`
-(`CrossfadeSettings::gains`) speak `FadeCurve`, so the host crossfader and the
-play crossfade share firewheel's curve, including its exact 0/1 ends below
-`1e-5` and above `0.99999`.
+Crossfade gains in `kithara-host` (`crossfader_gain`) and `kithara-render`
+(`CrossfadeSettings::gains`, re-exported by `kithara-play`) speak `FadeCurve`
+through `fade::gains_at`, so the host crossfader and the play crossfade share
+one kernel with the curves of firewheel's `compute_gains_0_to_1`, including
+its exact 0/1 ends at or below `1e-5` and at or above `0.99999`.
 
 ## `no_panic` spike (outcome)
 

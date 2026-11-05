@@ -1,10 +1,10 @@
 # kithara-dsp
 
-Documentation reviewed from [source revision `2769d725d`](https://github.com/zvuk/kithara/tree/2769d725d6ccbc39308badd7bc09ed337011ac4a/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/2769d725d6ccbc39308badd7bc09ed337011ac4a/crates/kithara-dsp/README.md) · [All crates](Crates).
+Documentation reviewed from [source revision `52e9d749b`](https://github.com/zvuk/kithara/tree/52e9d749b54af0bd784780deb02afd9486af52e0/crates/kithara-dsp). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/52e9d749b54af0bd784780deb02afd9486af52e0/crates/kithara-dsp/README.md) · [All crates](Crates).
 
 Vector DSP kernels over planar `f32` slices (layout, sanitize, downmix,
 element-wise arithmetic and fade gains, biquad cascades, window interpolation,
-the real FFT with bin magnitude and phase, autocorrelation and the sum of
+the real FFT, complex spectral difference, autocorrelation and the sum of
 squares), a planar delay line whose frame history comes from the caller's
 `kithara-bufpool` region, plus the one import path for firewheel's fade, mix
 and smoothing helpers and for the `biquad` crate's filter designs.
@@ -127,19 +127,31 @@ contract, one window and one downmix serve every analyzer.
   `N`, or a `Spectrum` of another length, is `SpectrumError::Shape`. `Fft`
   is `Send + Sync`: one transform serves concurrent calls, each with its own
   `Spectrum`.
-- `spectrum::magnitude(re, im, output)` writes `√(re² + im²)` per bin,
-  within 2 ε of `hypot`; unlike `hypot` it overflows once `|re|` or `|im|`
-  exceeds `1.8e19`, far above any audio bin. `spectrum::phase` writes
-  `atan2(im, re)` within `1e-6` rad, and `phase(+0, +0)` is `+0`. Both
-  handle the bins all three slices hold, return their count, and run one
-  `fearless_simd` kernel on every platform, so a bin's value depends on the
-  bin alone.
+- `spectrum::prediction_difference(bins, history)` returns the complex
+  spectral difference `Σ |X − X̂|` over the common prefix of the planes.
+  `X̂ = X₁²·conj(X₂) / (|X₁|·|X₂|)` turns the previous bin once more by the
+  phase step between the two bins before it. `bins` is `[re, im]`. The
+  caller owns `history`, `[previous_re, previous_im, earlier_re, earlier_im]`,
+  zeroed for a new sequence; each call shifts the current and previous bins
+  into it bit for bit.
+  - A silent earlier bin, including one whose square rounds to zero, counts
+    as phase zero. A silent previous bin predicts zero.
+  - Empty input returns `+0.0`, and plane tails stay untouched.
+  - The result is accurate for non-zero magnitudes in `2e-18..=9.2e18`.
+    Above that, `(|X| + |X₁|)²` overflows. Below it, a bin within `2.6e-23`
+    of its prediction squares to zero and counts as no difference.
+  - Nothing clamps or sanitizes the input. A non-finite current bin makes
+    that call's result non-finite and enters the history unchanged.
+  - Tests hold the result to the `f64` phase law within
+    `1e-5·Σ(|X| + |X₁|) + f32::MIN_POSITIVE` per frame.
+  - Lanes accumulate separately, so the sum is not the serial `f32` sum.
+  - It does not allocate.
 - `spectrum::Autocorrelation::new(len, pools)` takes its zero padding
   (`2N − 1` samples) once from the caller's region, `PoolError` when it does
   not fit. `process(frame, output)` writes lags `0..N` of the first `N`
   samples of the frame, zero-extended, each divided by its `N − lag`
   products (the unbiased estimate), as many as `output` holds.
-- The FFT, the bin kernels and the autocorrelation compile only with the
+- The FFT, the spectral difference and the autocorrelation compile only with the
   `spectrum` feature, off by default. Decode, effects, host, play, signal,
   resampler and warp depend on the crate and run no analysis, so they build
   no FFT. `FftLen` and `SpectrumError` are always available:
@@ -190,7 +202,7 @@ Backends are private modules chosen by `cfg`; callers never name one.
 | peak (silence rule) | vDSP `maxmgv` | `fearless_simd` | `fearless_simd` |
 | real FFT | vDSP `DFT_zrop` through `kithara-apple`, the frame split into even and odd samples in 64-byte-aligned pool planes | `realfft` even-length transform planned with `rustfft` | same |
 | window | vDSP `vmul` | `fearless_simd` | same |
-| bin magnitude, bin phase | `fearless_simd`; phase through a polynomial `atan2` | same | same |
+| complex spectral difference | `fearless_simd`, one kernel on every target, no transcendental | same | same |
 | autocorrelation | vDSP `conv` | `fearless_simd` dot product per lag | same |
 | sum of squares | vDSP `svesq` | `fearless_simd` | same |
 | downmix | 2 channels: vDSP `vasm`; 1: copy; 3+: scalar sum × `1/N` | 2 channels: `fearless_simd`; 1 and 3+ as on Apple | same |
@@ -263,14 +275,23 @@ span can wrap partway through.
 1024/3072/4096 points, against 1.89/5.54/7.23 µs for the same windowed frame
 through realfft.
 
-**Why magnitude and phase run one portable kernel on Apple too:** vDSP
+**Why the spectral difference predicts by rotation, not by phase:** the
+phase-law prediction took `atan2` of two bins and the `sin`/`cos` of the
+extrapolated phase for every bin. The rotation form gets the same unit step
+from `X₁·conj(X₂)` with multiplies, two divisions and square roots, so it
+vectorizes. Every intermediate stays quadratic in the magnitudes, which is
+what bounds the documented domain. Without `atan2`, a signed zero after
+digital silence cannot flip the prediction either. On an Apple M3 Pro the
+`kithara-beat` `spectral` bench measures one analysis frame of 1024 samples
+at 6.9 µs, against 14.2 µs through the phase law; at 1537 samples it is
+8.8 µs against 21.8 µs.
+
+**Why the spectral difference runs one portable kernel on Apple too:** vDSP
 `zvabs` rounds its last elements by output address, so the same bins in
-another pool buffer gave other bits, and `zvphas`'s vector path breaks the
-`atan2` contract at zero-magnitude bins, whose phase feeds beat's novelty.
-The SDK promises placement independence for no vDSP routine; the portable
-`√(mul_add)` and polynomial `atan2` have it by construction and give the
-same bits on every target. On the same machine they take 1.21 µs and
-1.90 µs per 1024 bins.
+another pool buffer gave other bits, and the SDK promises placement
+independence for no vDSP routine. The `fearless_simd` kernel has it by
+construction and gives the same bits on every target, so a frame's novelty
+depends on its bins alone.
 
 **Why a downmix above two channels stays scalar:** a vector sum adds the
 channels in another order and moves the low bits. Offline analysis gains
@@ -293,8 +314,9 @@ channel count allocates. `kithara-decode` sanitizes resampled planes.
 interpolates through `interp::interpolate` and places its positions with
 `interp::RateRamp`.
 
-`kithara-beat`'s spectral detector reads its novelty from `spectrum::Fft`,
-`magnitude` and `phase` and its tempo period from
+`kithara-beat`'s spectral detector reads its novelty from `spectrum::Fft`
+and `prediction_difference`, with a pooled four-plane history, and its tempo
+period from
 `spectrum::Autocorrelation`. `kithara-waveform` sums band energy with
 `sum_squares` over the bins of an `Fft`; it, `kithara-analysis`'s producer
 and its beat analyzer downmix through `downmix`.

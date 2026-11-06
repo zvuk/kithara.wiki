@@ -327,6 +327,15 @@ buffer resizing happen in the shell before `Priming`, so the on-core path only
 moves or reuses state. Gap, mixed-spec, malformed, or over-capacity PCM fails the
 decode and stays owned for shell retirement.
 
+The [join arithmetic](https://github.com/zvuk/kithara/blob/1758e36117213e1c988247ed334704e3dcb1087d/crates/kithara-audio/src/pipeline/blend/core.rs)
+uses [`kithara-dsp`'s identity-preserving linear blend](kithara-dsp): frame `k`
+of an `n`-frame join weights the incoming PCM by `k/n`. Audio owns the join
+length and counter and advances only by processed whole frames. Identical PCM
+stays bit-exact, unequal finite samples follow the per-weighted-term rounding
+bound, and PCM after the join stays incoming bit for bit. Splitting a join
+across decoder chunks does not change its samples or its progress; seek/reset
+still cancels it.
+
 ## Construction reads
 
 The initial decoder is built **exactly once**, with no retry loop and no

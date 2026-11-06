@@ -102,6 +102,18 @@ contract, one window and one downmix serve every analyzer.
   a cancelling triple where a separately rounded product loses the whole
   result. None sanitizes: signed zeros, infinities and `NaN` carry through,
   with unspecified `NaN` payloads. None allocates.
+- [`crossfade_linear(outgoing, samples, channels, first, frames)`](https://github.com/zvuk/kithara/blob/1758e36117213e1c988247ed334704e3dcb1087d/crates/kithara-dsp/src/vector.rs)
+  blends interleaved PCM and returns the common prefix in whole frames;
+  incomplete frames and every later sample stay untouched. For frame `k`,
+  `g = (first + k) / frames`: the integer position is formed before conversion
+  to `f32`, followed by division, one subtraction for `1 - g`, and the precise
+  fused blend `outgoing.mul_add(1 - g, incoming * g)`. Identical sample bits
+  select the incoming sample unchanged, including identical NaN payloads and
+  signed zeros. Unequal finite samples stay within one ulp of the larger
+  weighted term; the gain is not clamped and division by zero follows IEEE.
+  It does not sanitize or allocate. Audio and Warp retain their join counters
+  and pass their own numerator offsets. These are paired-sample blends;
+  curve-oriented fade gains have a different endpoint contract.
 - `fade::gains(curve, positions, outgoing, incoming)` writes the outgoing and
   incoming gains of `curve` at each progress, as
   `FadeCurve::compute_gains_0_to_1` defines them, over the common prefix of
@@ -207,9 +219,15 @@ Backends are private modules chosen by `cfg`; callers never name one.
 | sum of squares | vDSP `svesq` | `fearless_simd` | same |
 | downmix | 2 channels: vDSP `vasm`; 1: copy; 3+: scalar sum × `1/N` | 2 channels: `fearless_simd`; 1 and 3+ as on Apple | same |
 | `ramp`, `div`, `scale_in_place`, `mul_add` | `fearless_simd`, one kernel on every target; `scale_in_place` multiplies a single sample in scalar | same | same |
+| `crossfade_linear` | `fearless_simd`, including NEON on Apple silicon; one precise-FMA blend with bit-equality selection | same | same |
 | `affine`, `sub`, `scale_add`, `add`, `multiply_in_place` | vDSP `vsmsa`, `vsub`, `vsma`, `vadd`, `vmul` through `kithara-apple`; `multiply_in_place` with a one-element side multiplies in scalar | `fearless_simd` | same |
 | fade gains | `fearless_simd`; the equal-power angle rounds to `f32`, `cos` and `sin` run as `f64` polynomials on `[0, π/4]` (above it on `π/2 − x`) and round once | same | same |
 | delay line | no backend: `copy_from_slice` for writes and whole taps, a scalar `f32::mul_add` chord per frame for a fractional tap | same | same |
+
+The identity-preserving crossfade uses the common SIMD implementation on Apple
+too: no single vDSP operation combines its integer-derived gains, precise FMA
+order and bit-equality selection. A corrective second pass would duplicate the
+blend path; this backend choice makes no Accelerate performance claim.
 
 On x86 the SIMD level is detected once per process; elsewhere it is fixed at
 compile time. The crate's unit tests run every pair backend (portable at the

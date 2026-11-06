@@ -97,6 +97,24 @@ retained; the renderer does not imitate them with an identity mapping. The
 shared `render` feature still enables Warp's smoother dependency, even though
 Identity bypasses its processing.
 
+## Identity-preserving transition blends
+
+The [retiring-target blend](https://github.com/zvuk/kithara/blob/1758e36117213e1c988247ed334704e3dcb1087d/crates/kithara-warp/src/render/renderer/transition.rs)
+and [retained-source replacement blend](https://github.com/zvuk/kithara/blob/1758e36117213e1c988247ed334704e3dcb1087d/crates/kithara-warp/src/render/renderer/residency.rs)
+use [`kithara-dsp`'s paired-sample linear law](kithara-dsp). Warp keeps their
+timing, buffers and counters. The retiring target starts each block at incoming
+weight `(rendered + 1)/frames`; replacement starts at
+`(replacement_offset/channels + 1)/total_frames`. Each subsequent whole frame
+increments the integer numerator before floating conversion. Replacement
+advances its sample offset only by the whole frames processed.
+
+Both blends preserve identical sample bits exactly, including identical NaN
+payloads and signed zeros. Unequal finite samples follow the DSP law's
+one-ulp-of-the-larger-weighted-term bound; the incoming tail after the blend is
+bit-exact. Whole and split renders follow the same frame positions. This does
+not change backend preparation, re-prime timing or the ownership of either
+transition.
+
 ## Speed on a frame
 
 No shared control carries a renderer's speed, keylock or backend. The renderer

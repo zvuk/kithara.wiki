@@ -109,8 +109,9 @@ contract, one window and one downmix serve every analyzer.
   to `f32`, followed by division, one subtraction for `1 - g`, and the precise
   fused blend `outgoing.mul_add(1 - g, incoming * g)`. Identical sample bits
   select the incoming sample unchanged, including identical NaN payloads and
-  signed zeros. Unequal finite samples stay within one ulp of the larger
-  weighted term; the gain is not clamped and division by zero follows IEEE.
+  signed zeros. Where the weighted terms are finite, unequal samples stay
+  within one ulp of the larger weighted term. The gain is not clamped and
+  division by zero follows IEEE.
   It does not sanitize or allocate. Audio and Warp retain their join counters
   and pass their own numerator offsets. These are paired-sample blends;
   curve-oriented fade gains have a different endpoint contract.

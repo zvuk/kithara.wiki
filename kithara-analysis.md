@@ -280,3 +280,12 @@ boundaries.
   metadata is available; the stored extent is restored as a claim the reopened
   reader re-proves.
 
+## Published beat-grid tempo
+
+The beat artifact retains detector marker positions. Publication as a
+BeatGridModel fits supported tempo lines, assigns ordinals on those lines and
+snaps every retained beat. A steady stretch has uniform intervals; unsupported
+markers leave ordinal gaps, and a tempo change requires sustained support and a
+continuous seam. The stated BPM comes from the longest fitted stretch, rather
+than copying the detector estimate. This projection is derived on read and does
+not change the persisted detector artifact format.

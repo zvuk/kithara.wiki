@@ -162,8 +162,11 @@ How a change lands depends on the engine:
   change on a running keylock engine outside a projection therefore primes it
   again on the frame.
   Quanta before the frame render on the old state. On the frame the renderer
-  drains the engine's tail into the source residency's replacement buffer,
-  then primes the engine at the source frame the emitted output ends on, with
+  fully drains the outgoing engine for lifecycle cleanup, while retaining only
+  cached native output plus declared output latency in the source residency's
+  replacement buffer. Source-padded terminal suffixes belong to true EOF and
+  are excluded from a continuing handoff. It then primes the engine at the source
+  frame the emitted output ends on, with
   history before it and lookahead and warm source after it read from the
   residency; the engine then reads on from the residency until it reaches the
   decoded frontier. Its new output fades in linearly over the retained tail.

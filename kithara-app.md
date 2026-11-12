@@ -65,8 +65,10 @@ that catalog holds only the window-manager menu words canon has no key for.
 ### Where the UI package is read from
 
 `AppConfig.ui_package` names the folder holding the UI package. Three sources name it, most specific first:
-`--ui-package` on the command line, then the document's `app.ui_package`, then `assets/ui` beside the executable,
-which is where a release lays its documents out. `main` seeds the builder with the last, lets the merge write the
+`--ui-package` on the command line, then the document's `app.ui_package`, then the distribution's `assets/ui` folder.
+At [source revision `575910d65e`](https://github.com/gerasim13/kithara/commit/575910d65e77315a7ed05ed7240122c91627e047),
+an unpackaged binary reads that folder beside the executable, while a macOS application bundle reads it under
+`Contents/Resources`. `main` seeds the builder with the last, lets the merge write the
 middle, and applies the flag afterwards, so a document key never overrides the path a person just typed. `AppUi::new`
 reads that folder over what the build embeds, so changing a document on disk changes the interface at the next
 start without a rebuild.
@@ -182,9 +184,10 @@ version is bumped, acceptable for a library of stable files.
 
 ## Configuration document
 
-Two layers: `build.rs` embeds `crates/kithara-app/app.yaml` verbatim and the application parses that same text at
-startup, so the build decides nothing about what a field means, and a `kithara.yaml` beside the executable — or the
-one `--config <path>` names — is laid over it. `document::merge` and its tests own what merging does to each node.
+Two layers: a developer build embeds `crates/kithara-app/app.yaml` verbatim and the application parses that same
+text at startup, so the build decides nothing about what a field means. A `kithara.yaml` beside an unpackaged
+executable, the bundled application's per-user configuration, or the file `--config <path>` names is laid over
+the embedded document. `document::merge` and its tests own what merging does to each node.
 `app.yaml` must never name `ui:`, `draw_pool:`, or any future `#[cfg(feature = "gui")]` section: a `lib-only`
 build's `Document` declares no such field, and the integration suites load this exact document.
 
@@ -196,6 +199,23 @@ typed tree holds resolved secrets and is therefore deserialize-only: a `Serializ
 Expansion is strict with one designed exception. A `drm.providers` entry whose reference resolves neither in the process environment nor in the table `build.rs` bakes from `.env` is dropped from the typed tree and reported through `Config::disabled_providers`, which the desktop binary logs as a warning: a clean checkout has no Zvuk keys, and the demo still has to start and play the streams that need none. Tracks on that provider's domains then play without key requests. Any other reference that resolves nowhere stops startup.
 
 Secret values stay outside the tracked configuration. Typed configuration contains resolved values and must not be serialized or logged. Public configuration examples must contain placeholders only.
+
+### Signed macOS distribution
+
+The distribution contract at [source revision `575910d65e`](https://github.com/gerasim13/kithara/commit/575910d65e77315a7ed05ed7240122c91627e047)
+uses the public `app.public.yaml` document and bakes no build-environment values. It reads no developer `.env`,
+starts with an empty library and verifies TLS certificates. The build machine's credentials therefore do not
+become credentials every recipient holds.
+
+The bundle's resources are immutable after signing. Its writable configuration is
+`~/Library/Application Support/Kithara/kithara.yaml`, so saving user data cannot invalidate the bundle's seal.
+Explicit configuration and UI-package overrides remain outside the bundle.
+
+Packaging requires an explicitly selected Keychain signing identity, verifies the signature and rejects
+non-system dynamic dependencies before delivering the application archive. Development signing identifies the
+signer but does not provide Developer ID distribution trust or notarization; Gatekeeper may block a downloaded
+copy. See the [macOS build and distribution instructions](https://github.com/gerasim13/kithara/blob/575910d65e77315a7ed05ed7240122c91627e047/crates/kithara-app/README.md#macos-application)
+for the command, runner prerequisites and recipient instructions.
 
 ### Crate sections
 

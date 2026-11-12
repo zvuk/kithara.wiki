@@ -193,6 +193,8 @@ untyped tree, so a schema failure is reported from the *pre*-expansion one, nami
 than the value behind it, and `Config` keeps that tree for `Config::dump` (`--dump-config`) and its `Debug`. The
 typed tree holds resolved secrets and is therefore deserialize-only: a `Serialize` anywhere in it is a leak.
 
+Expansion is strict with one designed exception. A `drm.providers` entry whose reference resolves neither in the process environment nor in the table `build.rs` bakes from `.env` is dropped from the typed tree and reported through `Config::disabled_providers`, which the desktop binary logs as a warning: a clean checkout has no Zvuk keys, and the demo still has to start and play the streams that need none. Tracks on that provider's domains then play without key requests. Any other reference that resolves nowhere stops startup.
+
 Secret values stay outside the tracked configuration. Typed configuration contains resolved values and must not be serialized or logged. Public configuration examples must contain placeholders only.
 
 ### Crate sections

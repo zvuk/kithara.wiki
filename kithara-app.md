@@ -215,7 +215,7 @@ Explicit configuration and UI-package overrides remain outside the bundle.
 Packaging requires an explicitly selected Keychain signing identity, verifies the signature and rejects
 non-system dynamic dependencies before delivering the application archive. Development signing identifies the
 signer but does not provide Developer ID distribution trust or notarization; Gatekeeper may block a downloaded
-copy. See the [macOS build and distribution instructions](https://github.com/gerasim13/kithara/blob/575910d65e77315a7ed05ed7240122c91627e047/crates/kithara-app/README.md#macos-application)
+copy. See the [macOS build and distribution instructions](https://github.com/gerasim13/kithara/blob/4a690c083f717a326073c13cbd0cf5fd561db5f8/crates/kithara-app/README.md#macos-application)
 for the command, runner prerequisites and recipient instructions. The same command now requires all application
 parameters through the existing `KITHARA_DRM_REQUIRE` validation.
 

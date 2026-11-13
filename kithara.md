@@ -122,3 +122,7 @@ contracts whose owner is not obvious from the crate name:
   RT-audio rtsan rules → `kithara-play`; session hosting and output graph → `kithara-host`; select serialization race → `kithara-queue`
 - worker-vs-main-thread ownership, cfg-gating boundary, wasm postbuild → `kithara-ffi`; analysis codec version →
   `kithara-analysis`, cache identity and policy → `kithara-app`
+
+## Test facade boundary
+
+The facade's `test` feature admits its test and fixture exports and forwards the capability to the test runtime and macro compiler. Engine module selection remains independent. Production instrumentation annotations stay available for real operations without that test opt-in; they are not moved into dev dependencies. The [facade manifest](https://github.com/zvuk/kithara/blob/main/crates/kithara/Cargo.toml) defines feature forwarding, while the [test runtime](kithara-test-utils#test-runtime-admission) and [macro compiler](kithara-test-macros#test-compiler-admission) own the two sides of the boundary.

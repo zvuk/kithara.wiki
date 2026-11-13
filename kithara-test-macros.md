@@ -113,3 +113,7 @@ guard, so probes stay active but `RTSan`-transparent under `--cfg rtsan`.
 Use `kithara::probe_event!(name, field, wire_name = expression)` when the observed
 values exist only inside a real product operation. Do not extract a one-call or
 one-assignment function just to attach `#[kithara::probe]`.
+
+## Test compiler admission
+
+The current [Cargo feature contract](https://github.com/zvuk/kithara/blob/main/crates/kithara-test-macros/Cargo.toml) makes `test` an explicit opt-in for test, fixture and test-asset generation. Production annotation generators remain available without it. This keeps test-only parser files out of a production-only compiler unit without moving probes, watchdogs or realtime guards into dev dependencies. Combined workspace builds can still unify `test`; source exclusion is established by an isolated consumer's compiler inputs, not by a workspace feature list.

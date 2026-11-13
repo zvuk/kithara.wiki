@@ -76,3 +76,9 @@ panic hook; a loom-modelled lock panics the moment anything touches it after
 the execution that created it ended, which under a panic hook aborts the
 process. Ring poisoning is ignored: a dump that drops its tail because another
 thread died mid-record loses exactly the evidence it was taken for.
+
+## Test runtime admission
+
+The current [runtime feature contract](https://github.com/zvuk/kithara/blob/main/crates/kithara-test-utils/Cargo.toml) separates test helpers from production instrumentation. Defaults enable `hang` and `test`; a default-disabled test consumer selects `test` explicitly. The `test` capability forwards to the macro compiler and exposes the test module, cancel fixtures and test/fixture/asset exports. Explicit helper capabilities `mock`, `temp-dir` and `http-server` select it where their definitions need it.
+
+Flash, no-block, hang and USDT remain independent production instrumentation capabilities. They do not select the test DSL by themselves, so a normal dependency can keep real-operation diagnostics without compiling the test execution compiler. The public facade owns its own opt-in and forwards it to this runtime and the macro compiler.

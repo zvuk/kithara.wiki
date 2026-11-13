@@ -202,10 +202,11 @@ Secret values stay outside the tracked configuration. Typed configuration contai
 
 ### Signed macOS distribution
 
-The distribution contract at [source revision `575910d65e`](https://github.com/gerasim13/kithara/commit/575910d65e77315a7ed05ed7240122c91627e047)
-uses the public `app.public.yaml` document and bakes no build-environment values. It reads no developer `.env`,
-starts with an empty library and verifies TLS certificates. The build machine's credentials therefore do not
-become credentials every recipient holds.
+The distribution contract at [source revision `4a690c083f`](https://github.com/gerasim13/kithara/commit/4a690c083f717a326073c13cbd0cf5fd561db5f8)
+includes the stock Zvuk source and native credential store. It uses the existing `app.yaml`, build-environment
+and `.env` resolution, and intentional `obfstr` embedding of application DRM parameters. The key-processing
+algorithm and format stay with their existing owners. The environment file and signing private keys are not
+resources; the user's Zvuk account token is kept in macOS Keychain by the existing account implementation.
 
 The bundle's resources are immutable after signing. Its writable configuration is
 `~/Library/Application Support/Kithara/kithara.yaml`, so saving user data cannot invalidate the bundle's seal.
@@ -215,7 +216,8 @@ Packaging requires an explicitly selected Keychain signing identity, verifies th
 non-system dynamic dependencies before delivering the application archive. Development signing identifies the
 signer but does not provide Developer ID distribution trust or notarization; Gatekeeper may block a downloaded
 copy. See the [macOS build and distribution instructions](https://github.com/gerasim13/kithara/blob/575910d65e77315a7ed05ed7240122c91627e047/crates/kithara-app/README.md#macos-application)
-for the command, runner prerequisites and recipient instructions.
+for the command, runner prerequisites and recipient instructions. The same command now requires all application
+parameters through the existing `KITHARA_DRM_REQUIRE` validation.
 
 ### Crate sections
 

@@ -48,15 +48,24 @@ re-invokes the callback.
 | `Url` | `track/<encoded-authority>/<encoded-server-path>` |
 | `Named { namespace, name }` | `<encoded-namespace>/<encoded-name>` |
 
-The default remote `asset_root` hashes the canonical source URL with query and
-fragment removed; an explicit `discriminator` folds into a domain-separated root
-identity. The default local root is a domain-separated hash of the absolute lexical
+Remote root format v2 ([source `59e4aa2d8d`](https://gitlab.zvq.me/disrupt/kithara/-/commit/59e4aa2d8d6da516ac136a474890b5fff6a6a978)) MUST include the complete source URL query and optional
+`discriminator` in its domain-separated identity. Fragments MUST NOT affect that
+identity. Distinct query-selected resources must not reuse one direct-source payload.
+Format v1 omitted the query; v2 uses a separate namespace and never reads a v1 root
+as a v2 hit. Existing files and indexes are not deleted or migrated: remote cache
+starts cold after this format change. The discarded query cannot be reconstructed
+from a v1 root, so an automatic reassignment could select the wrong payload.
+
+The default local root remains a domain-separated hash of the absolute lexical
 path, with no canonicalization and no filesystem I/O.
 kithara-assets owns layout registration, validation, and filesystem mapping, not
 domain or transport policy: a higher layer implements `AssetLayout` over the
 complete source/resource values and registers it for `File`, `Hls`, or another
 marker. The domain-scoped query identity policy (`QueryIdentityLayout`) lives in
-kithara-play.
+kithara-play. It retains configured content query keys in the source URL and delegates
+root hashing to `DefaultLayout`; changing unselected transport query values therefore
+preserves the configured identity, including when none of the selected keys is
+present. Only unmatched domains use the complete default URL identity.
 
 Every URL path and authority component is encoded portably, so cross-origin HLS
 resources cannot alias. A non-empty query becomes an ordered bounded fingerprint

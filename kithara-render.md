@@ -38,6 +38,18 @@ that minimum so ordinary playback has producer scheduling headroom. An explicit
 deadline uses the minimum geometry and rejects a shape whose worst-case
 response exceeds the budget; it does not silently enlarge the deadline.
 
+## Cold load preparation and readiness
+
+[Source contract](https://github.com/zvuk/kithara/tree/915811a0f2ca3b613e29fe1686dacc1abaef1a40/crates/kithara-render/src/worker).
+
+Cold preparation MUST keep the caller's inline future bounded independently of
+decoder and renderer state.
+
+Decoder work in flight MUST preserve the preload quota while the lane is
+nonterminal. An internal wait MUST NOT be classified as an upstream input wait.
+After PCM exists, an upstream wait MAY release construction early; EOF,
+failure, and cancellation retain their terminal release paths.
+
 ## Dependency boundary
 
 The crate depends on the engine layer (`kithara-audio`, `kithara-effects`,

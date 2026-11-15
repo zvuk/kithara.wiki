@@ -219,6 +219,16 @@ copy. See the [macOS build and distribution instructions](https://github.com/ger
 for the command, runner prerequisites and recipient instructions. The same command now requires all application
 parameters through the existing `KITHARA_DRM_REQUIRE` validation.
 
+At [source revision `92ec740258`](https://github.com/gerasim13/kithara/commit/92ec740258bcd9d519546ff2bcfafe7954a379e5),
+the protected release job owns the signing Keychain's unlocked interval and serializes access to it.
+The host MUST provision the matching certificate chain and private key and make the Keychain discoverable
+without removing existing search-list entries. The CI key SHOULD be non-extractable.
+`KITHARA_APP_SIGN_IDENTITY`, `KITHARA_APP_SIGN_KEYCHAIN` and its password variable MUST be protected and
+scoped to the release environment; the password MUST be masked. Unlocking passes the password through stdin,
+and `after_script` locks the Keychain after successful and failed builds. The signing key and its password
+MUST NOT enter application resources, command arguments or job output. A dedicated Keychain does not isolate
+jobs sharing the same macOS user while it is unlocked.
+
 ### Crate sections
 
 Every section names the crate that owns the setting and carries that crate's own patch type, so a value is spelled

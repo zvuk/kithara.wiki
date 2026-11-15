@@ -50,6 +50,18 @@ These portable command and configuration additions are reviewed against [source
 revision `bc240d5c0ab186b32c6fbe61d02fa6c66bceb5bf`](https://github.com/zvuk/kithara/tree/bc240d5c0ab186b32c6fbe61d02fa6c66bceb5bf/crates/kithara-devtools).
 Optional analyzers retain their own documented scope.
 
+## Draft test admission
+
+Contract reviewed from [source revision `5484258c05`](https://github.com/gerasim13/kithara/tree/5484258c050a15f461f95a778dc763c6adb24e98/crates/kithara-devtools).
+
+Admission runs before dependency preparation, so package-only requests MUST
+validate required and PR-named packages from workspace metadata without resolving
+dependencies. Additional nextest filters retain full dependency-graph validation.
+Nextest suites MUST intersect their configured selection with the Draft scope. An admitted native Cargo suite MUST retain its configured command,
+arguments and environment: nextest filtersets cannot select doc or libtest
+cases. Running the admitted Cargo suite whole preserves its coverage without
+inventing a translation between test selectors.
+
 ## Configuration contract
 
 `.config/xtask.toml` is optional: a missing file yields documented code defaults,

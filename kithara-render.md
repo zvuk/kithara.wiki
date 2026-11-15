@@ -122,11 +122,20 @@ stage next executes. A late batch changes nothing. That covers:
 
 A sender that names `When::At` therefore leads the lane by at least one
 quantum. A `When::Next` batch that arrives while a quantum is prepared applies
-at the start of the following one. The player sends `When::Next` only.
+at the start of the following one. The player uses `When::At` for programmes
+and placement that require an exact frame.
 
-`LaneProtocol` has no target (`Target = Infallible`) and no refusal
-(`Refusal = Infallible`). Lane commands set parameters and shift no time, so
-each batch carries an empty basis and is never `Stale` or `Refused`.
+`LaneProtocol` has a lane-local `LaneTarget::Speed`. Derived speed programmes
+MUST declare the basis they were computed from. Replacing that programme before
+an older dependent batch makes the older batch `Stale` as a whole; independent
+raw parameter batches retain an empty basis. Native failures use
+`TrackFailureKind` and return `Refused`.
+
+The player's pending projection uses the command owner's causal validity rules,
+so an invalidated future programme cannot define a new source position or rate.
+
+Speed-programme contract source:
+[revision `1e09e212e4d5`](https://github.com/gerasim13/kithara/tree/1e09e212e4d51da7b2cc089d9d5ac0ecb11a93ea/crates/kithara-render/src/lane).
 
 Each chunk rendered toward a `SetSpeed` target carries that batch's `Seq` as
 `render_revision`, and chunks rendered at the construction speed carry 0. The

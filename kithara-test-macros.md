@@ -35,6 +35,16 @@ parameterization and `#[kithara::fixture]` injection.
 - `loom` — synchronous native model test returning `()`. Incompatible with `tokio`, async fns, non-unit returns,
   `soft_fail`, `wasm`, `browser`, `selenium`, and `multi_thread`.
 - `flash(true|false)` — opt the body into or out of flash time rewriting; default `true`.
+- `miri` — opt into interpreter execution. Under `cfg(miri)`, unmarked tests remain compiled and are ignored
+  with the reason `not selected for Miri`; marked tests run unchanged. Native execution MUST remain unchanged.
+
+## Miri selection
+
+`just test miri` reads the package list from `deep-miri.test_packages` in `.config/xtask.toml`.
+`just lint` and `just lint arch` MUST reject a marked test outside that list and a listed package with no marks.
+The lane deadline is 60 minutes; the `miri` nextest profile terminates a test after 10 minutes, without retries.
+
+This selection contract is defined by [source revision `8dab9508`](https://github.com/zvuk/kithara/tree/8dab95082e133cbde451dfaed6d488b324220e77).
 
 ## Flash rewriting and ambient holders
 

@@ -4,7 +4,8 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 The README is the overview and the module tree is the map; repo-wide rules stay
 in `AGENTS.md`. This file carries only what neither the sources nor a named test
-can state for itself.
+can state for itself. Sections with a newer source-contract link are bound to
+that revision; this is not a whole-page runtime qualification.
 
 ## Planes & Ownership
 
@@ -15,10 +16,12 @@ Do not add re-export hops solely to lower that count.
 
 ## Buffer Pool Ownership
 The application composition root declares one closed schema with
-`kithara_bufpool::pool_schema!` and builds one `PoolRegion<S>`. Player,
-resource, worker, Warp, and session registration propagate that one schema
-instead of separate byte and sample pools; `HasPool<K>` makes an unregistered
-pool a compile error at the root. Budget semantics belong to
+`kithara_bufpool::pool_schema!` and builds one `PoolRegion<S>`. Source
+preparation, the playback worker, Warp and session construction propagate that
+one schema instead of separate byte and sample pools; `HasPool<K>` makes an
+unregistered pool a compile error at the composition root. Runtime player,
+track and outbox protocols do not carry a pool-schema parameter when they do
+not use it. [Source contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-play). Budget semantics belong to
 [kithara-bufpool contracts](kithara-bufpool). The master EQ is the one deliberate
 degraded mode: a failed control-thread scratch allocation leaves
 `MasterEqProcessor` a transparent bypass with a `warn` - a degraded mode, not a
@@ -49,22 +52,22 @@ wrapper is resident even with synchronization off, so passthrough never selects 
 second implementation. Final-ring admission is
 rendered readiness, not proof that a device callback presented those frames.
 
-`Resource::new` remains the ordinary resource API. A caller that needs a
-concrete stream configuration, including independently controlled source and
-decoded-audio cancellation, can use `Resource::from_stream_audio`. It routes
-through the same `PlayWorker::load` owner as both ordinary File/HLS branches
-and retains the registration's priority, resident render lane, publisher and
-Warp rate. `Resource::from_reader` is the fixed-rate custom-reader path; it
-does not attach those worker controls merely because its reader was registered.
+[Source/preparation contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-play/src/resource).
 
-This lower-level construction leaves token lifetime with the caller and omits
-the outer resource cancel guard, staging recipe and prepared beat grid. A
-preload failure is logged while construction returns the resource. A caller
-whose operation requires successful preload must call `Resource::preload`
-and handle its result before admitting the resource.
+`ResourceConfig` describes source and decoder inputs and per-track buffering
+preferences. `ResourcePrep` binds those inputs to its playback worker and Warp/wait policy
+using the host-published output geometry, producing one `ResourceLoad`. A source configuration
+MUST NOT act as a second owner of playback-worker or offline-wait policy.
 
-Registered-resource construction contract source:
-[revision `d703c73bbd01`](https://github.com/zvuk/kithara/tree/d703c73bbd0181be9148721da92cca92f4a4ecb0/crates/kithara-play).
+A direct decoded-source reader uses `Resource::open` with explicit wake and
+pools; opening it does not implicitly create a playback worker or Warp lane.
+Playback goes through the prepared load and the same worker route described
+above. Initial metadata, ABR control and the read-only source observation stay off
+RT when the worker's open result reaches play; only its PCM endpoint goes to the deck.
+The [render opening contract](kithara-render#off-rt-opening-and-offline-preparation)
+owns the capture point and the offline mixer handoff.
+
+`Resource::from_reader` also wraps an explicitly supplied decoded reader. Its initial preload is best-effort: failure is logged and construction still returns `Resource`. A caller that requires successful preload MUST call `Resource::preload` and handle its result before admission.
 
 **A load holds its worker slot before it opens anything.** `load` reserves the
 slot first, so a load past `PlayWorkerConfig::capacity` is refused with
@@ -189,10 +192,10 @@ discontinuity, and stretch changes output frame count, never
 `AudioSpec.sample_rate`.
 
 ## Engine Load
-`PlayerCore` creates one address-stable `EngineLoad` meter and passes the same
-`Arc` through `TrackConfig` into `DecoderNode`. Neither `AudioConfig` nor
-`PreparedAudioLane` carries it, so there is no second route for load to reach a
-node.
+Playback preparation passes its address-stable `EngineLoad` meter through
+`TrackConfig` into `DecoderNode`. Source-only `AudioConfig` does not carry that
+meter, so it does not create a second route for load to reach the node.
+[Source contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-play/src/resource/prepare.rs).
 
 ## Worker Thread Class
 The `PlayWorker` dispatcher thread refills every deck's output ring, and a ring
@@ -227,18 +230,13 @@ and `sample_rate` are skipped, and so refused by name rather than dropped. Each
 names the owner that overwrites it in its own field doc, and `document_tests`
 pins the refusal.
 
-`ResourceConfig<S, B>` is where a document's HLS, file, and audio values wait
-for the track that will use them, as `HlsConfigPatch`, `FileConfigPatch` and
-`AudioConfigPatch` rather than built configurations: an `HlsConfig` needs a URL
-and a store, a `FileConfig` a source, so neither can exist before a track does.
-`resource/build.rs` builds the real configuration and applies the patch onto it,
-so a knob either crate adds later needs no edit here. It then overwrites
-`extension` on the file branch: the per-call `hint` and the source's own
-extension name this very track, so either outranks a blanket `file.extension`.
-There is no `resource:` section — `Document`'s `deny_unknown_fields` refuses one
-(`a_resource_section_is_rejected`) — and the three patches arrive from
-`kithara-app`'s `audio:`, `hls:` and `file:` sections through
-`sources::build_resource_config`, the only construction site a document reaches.
+`ResourceConfig<S, B>` retains source-specific HLS/file patches until a
+source exists, alongside decoder construction settings, artifacts, network
+inputs and buffering preferences. It does not store a playback worker, Warp
+policy, engine-load meter or offline-wait policy. `ResourcePrep` binds those
+playback responsibilities and the session output geometry before a load is
+admitted; direct readers keep the source-only construction path.
+[Source contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-play/src/resource).
 
 ## Live Equalizer Layout
 `PlayerImpl::set_eq_layout` replaces a running player's master EQ, and **the
@@ -421,22 +419,22 @@ scheduler shell, and cross-thread wakes reached on the core are *armed* lock-fre
 and delivered by the shell, never on the forbid path.
 
 ## Session Actuator
-`kithara-play` owns the lower object-safe `SessionDispatcher` protocol used by
-one Player; `kithara-host` owns every concrete native or web session, the
-Firewheel graph, and the root synchronization group; `kithara-warp` owns musical
-coordinates and the `BeatGrid`, `WarpMap`, and `SyncGroup` protocols. **No concrete
-production session constructor lives in this crate.** A Player
-is constructed unbound and receives an opaque one-shot `SessionBinding` only
-through `Host::insert`; decorators may only delegate it to their resident Player.
-`TrackBinding` captures an owner-published `BeatGridSnapshot`; it neither creates
-a grid identity nor converts analysis facts into a second representation.
 
-`SessionDispatcher::consumer_wake_mode` is a **required** object-safe capability,
-not a trait default, so a wrapper cannot silently erase an off-RT capability by
-omission. `ConfigPrep` copies it into `ResourceConfig::consumer_wake_mode`,
-so a player-managed resource has no second source of wake policy. An unset field
-identifies a direct `Resource` reader and resolves to `ImmediateOffRt` while its
-config becomes an `AudioConfig`. The
+[Source contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-host/src/session).
+
+`kithara-host` owns concrete native/web sessions, the output graph and session
+transport. `Host::insert` registers a constructed deck; play does not construct
+a second production session. Its hosted control turn receives the host's
+`DeckPass`, and resource preparation uses the published output geometry.
+
+Offline PCM-wait policy belongs to `ResourcePrep` and the producer's
+`TrackConfig`, not `ResourceConfig`. The existing
+[offline render owner](kithara-render#off-rt-opening-and-offline-preparation)
+prepares and transfers complete mixer turns outside the callback. Direct
+source readers receive their wake explicitly instead of inferring playback
+capability from an optional source-configuration field.
+
+The
 Host session transport is the sole owner of when the session beat-to-frame
 relation changes. It moves the relation only on the frame a tempo change
 applies on. A stream restart drops the transport snapshot because the frame

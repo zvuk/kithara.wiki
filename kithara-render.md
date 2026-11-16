@@ -50,6 +50,31 @@ nonterminal. An internal wait MUST NOT be classified as an upstream input wait.
 After PCM exists, an upstream wait MAY release construction early; EOF,
 failure, and cancellation retain their terminal release paths.
 
+## Off-RT opening and offline preparation
+
+[Source contract](https://github.com/zvuk/kithara/tree/e967a3e7b51331e3606c1fae1400d678f960fe3f/crates/kithara-render).
+
+`PlayWorker::load` takes source/decoder `AudioConfig` separately from producer
+`TrackConfig`. Source configuration therefore does not own Warp, buffering
+execution or an implicit playback worker. The worker captures initial
+metadata, ABR control and the source's existing read-only playhead observation
+after initial positioning, before renderer/task execution, in `OpenedPcm`.
+Play keeps those facts off RT; the boxed PCM receiver alone is installed in
+the deck slot. Wrapping an already opened receiver in `PlayerResource` returns its owning value directly; genuine source, renderer, buffer and pool errors remain with their allocating owners. Command admission retains its existing refusals.
+
+The private consumer wrapper is removed rather than retained as a compatibility
+layer. The slot owns its consumption cursor and returns the receiver together
+with any held packet for destruction off RT. These ownership changes do not
+claim a fully neutral PCM protocol or remove every producer/wake concern from
+the endpoint.
+
+The existing `OfflineDeck` is the sole mixer owner between complete graph
+turns. It applies due commands and waits for opted-in PCM off RT, transfers
+the prepared mixer for the graph turn, and reclaims that same value when the
+complete turn finishes. An offline owner MUST transfer and reclaim its mixer
+only at complete-turn boundaries. RT callbacks MUST NOT perform the producer
+waits; live nonblocking playback retains its underrun behavior.
+
 ## Dependency boundary
 
 The crate depends on the engine layer (`kithara-audio`, `kithara-effects`,

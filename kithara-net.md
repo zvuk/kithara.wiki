@@ -72,13 +72,12 @@ bytes in that response, but cannot expose bytes beyond its declared length.
   lives behind the safe `kithara_apple::foundation` facade; `kithara-net` declares no `objc2` / `block2` dependency. New
   Foundation bridging belongs in `kithara-apple`.
 - **Sessions are shared process-wide, not per client.** `AppleSession` resolves through a process-global registry keyed by
-  `SharedSessionKey { is_insecure, max_connections_per_host }`, so every `HttpClient` with matching options reuses one
+  `SharedSessionKey { is_insecure }`, so every `HttpClient` with matching TLS validation reuses one
   ephemeral `NSURLSession` and one Foundation connection pool. Do not split data and streaming requests onto separate
   sessions without a new explicit pooling contract.
-- **Pool knob mapping.** `pool_max_idle_per_host` is applied as Foundation's `HTTPMaximumConnectionsPerHost` (a cap on
-  simultaneous persistent connections per host — the closest documented control, not the same semantics) and only when it
-  converts to a positive `NSInteger`; otherwise Foundation's default stands. Do not substitute `NSInteger::MAX` or another
-  sentinel.
+- **Pool knob mapping.** `pool_max_idle_per_host` is ignored by the Apple backend: `URLSession` owns its connection pool
+  and exposes no idle-pool bound, and `HTTPMaximumConnectionsPerHost` is left at Foundation's native default. Do not
+  reintroduce a mapping from the idle-pool count to the concurrent-connection limit.
 - **Timeout ownership matches the other backends.** Header/data establishment is wrapped in the Rust-side
   `inactivity_timeout`; body inactivity stays with `resumable_body`. No Foundation timeout is configured, so Foundation
   cannot race the flash-aware idle timers.
@@ -141,9 +140,9 @@ speed", and a 10s cap raced real fixtures.
 `NetOptions` is a `bon` builder with defaults: `compression` all four codings, `inactivity_timeout` 30s, `impersonate`
 `Safari`, `retry_policy` (3 retries / 100ms base / 5s max, exponential ×2), `is_insecure` false, `body_queue_capacity` 32,
 `body_queue_resume_at` 16, `pool_max_idle_per_host` 8, and `pool_idle_timeout` 5s. The application-owned
-`PoolRegion<S>` is an explicit `HttpClient` constructor dependency and stays out of network policy. `pool_idle_timeout` reaches the two
-native client builders only; the Apple backend has no Foundation equivalent for it. Native clients additionally enable
-the cookie store.
+`PoolRegion<S>` is an explicit `HttpClient` constructor dependency and stays out of network policy. `pool_idle_timeout` and
+`pool_max_idle_per_host` reach the native client builders only; the Apple backend has no Foundation equivalent for either.
+Native clients additionally enable the cookie store.
 
 `HttpClient::with_observer` rebuilds `NetOptions` by struct update, so a new option is carried over by construction —
 a field-by-field rebuild would silently reset any knob it forgot.

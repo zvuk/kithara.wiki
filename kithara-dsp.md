@@ -43,11 +43,18 @@ contract, one window and one downmix serve every analyzer.
   subnormals and −0.0 become +0.0, bit-identical to
   `kithara_signal::sanitize_sample` (pinned by an exhaustive 2³² bit-pattern
   test in `tests/crates/dsp`). No other kernel sanitizes implicitly.
-- `filter::Biquad` runs biquad sections in cascade over planar channels.
-  `new` allocates the state (and the vDSP setup on Apple); `retune`,
-  `process`, `settle` and `copy_state` do not allocate. `retune` takes
+- `filter::Biquad` runs biquad sections in cascade over planar channels,
+  and every plane carries its own coefficients: `retune_plane` changes the
+  filter of one plane's section and leaves the other planes untouched, while
+  section-wide `retune` keeps one filter for every plane. `new` allocates the
+  state (and the vDSP setup on Apple); `retune`, `retune_plane`, `process`,
+  `settle` and `copy_state` do not allocate. `retune` takes
   `filter::Coefficients`, rounds them to `f32` and refuses a non-finite value
-  or a pole outside the unit circle. A call of at least two frames whose input
+  or a pole outside the unit circle; per-plane tuning applies the same
+  admission. Validation completes before any mutation, so a refused update
+  changes no coefficient and no state, and a borrowed-plane shape that
+  changes during validation is refused the same way. Retuning keeps the
+  running filter history; only `reset` clears it. A call of at least two frames whose input
   and output peaks stay at or below `1e-9` resets the state, so silence never
   decays into subnormals. The portable kernel also ends every call by zeroing
   each channel's section memory that has fallen below `1e-30`, so a silent

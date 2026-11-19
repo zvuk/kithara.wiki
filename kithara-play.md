@@ -130,11 +130,17 @@ A change goes out as one batch and enters that lane's settings only once the
 lane's receipt says it applied. Receipts settle before the next send to the
 lane, and a rejected change is dropped with a `warn`.
 
-`TrackSettings` holds what a track plays with that can change while it plays.
-`speed` exists in every build. `keylock` and `backend`, and the
-`SetKeylock`/`SetBackend` lane commands, exist only with a `stretch-*` feature,
-like the matching `WarpConfig` fields. `keylock` is a
-request: the renderer engages a keylock engine only on a backend that has one.
+`TrackSettings` holds what a track plays with that can change while it plays:
+`speed`, a `live(owner)` field this crate executes, and
+`#[config(nested, live)] controls: WarpControls`, which `kithara-warp` owns.
+`TrackSettingsChange` therefore has two variants, `Speed` and
+`Controls(WarpControlsChange)`, and `From<TrackSettingsChange> for LaneCommand`
+has two arms: `Speed` becomes `SetSpeed`, `Controls(change)` becomes
+`LaneCommand::Warp(change)`. `lane_start()` and `warp()` pass `controls` on
+whole. A new renderer control therefore changes nothing here. The backend is not
+a track setting: it is fixed for the renderer's life by `WarpConfig`, and
+`WarpConfig::available_controls` tells a caller whether that backend can play
+pitch controls at all.
 
 **The player's one live change is speed.** `set_rate` clamps the request to
 `MIN_SPEED` (0.05, a `kithara-warp` constant this crate re-exports; a NaN

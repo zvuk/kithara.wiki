@@ -89,12 +89,25 @@ build without a decoder and an HTTP backend; stretch features forward to
 `kithara-warp`. The defaults match `kithara-play`'s decoder, HTTP, TLS, and
 stretch defaults, and the workspace dependency turns default features off, so
 the player's choice wins.
-`LaneCommand::SetKeylock` and `LaneCommand::SetBackend` are available in
-every backend build, as are `WarpConfig`'s `keylock` and `backend`. At least one
-backend feature is required, including explicit `stretch-identity`; backend
+`LaneCommand::Warp` and `LaneStart::controls` are available in every backend
+build, as are `WarpConfig`'s `controls` and `backend`. At least one backend
+feature is required, including explicit `stretch-identity`; backend
 capabilities determine whether rate changes and keylock apply. The native
 Signalsmith default is preserved. Backend selection does not change the lane
 command or configuration surface.
+
+**The lane relays the renderer's controls; it does not declare them.**
+`kithara-warp` owns `WarpControls` and the `WarpControlsChange` its `Config`
+derive generates. `LaneCommand::Warp(WarpControlsChange)` carries that change
+as one payload, and the lane hands it to `WarpRenderer::apply` on the chunk it
+renders next. `LaneStart` is `{ speed, controls: WarpControls }`, and the worker
+passes `start.controls` to `WarpConfig::starting_at`, so a lane opened at some
+controls renders what a lane opened at defaults renders after receiving the
+changes that lead there (`starting_controls_and_live_controls_render_the_same_samples`).
+A new renderer control is a field of `WarpControls` and an arm of
+`WarpRenderer::apply`; this crate does not change. `SetSpeed`, `Jump`,
+`Segment` and `SetHostRate` stay lane commands of their own, because the lane
+interprets them.
 
 ## Lane axis
 
@@ -180,17 +193,17 @@ samples keep the change they render through the output ring.
 
 ## Speed and engine changes
 
-The renderer takes its first speed, keylock, and backend from `WarpConfig`'s
+The renderer takes its first speed and controls from `WarpConfig`'s
 construction values; from then on only the lane changes them, through
-`SetSpeed`, `SetKeylock`, and `SetBackend`. A varispeed change continues the
+`SetSpeed` and `Warp`. The backend is fixed for the renderer's life. A varispeed change continues the
 source at the new step from its frame, with no jump
 (`a_speed_change_continues_the_source_at_the_new_step`). On a running engine
 with latency, a speed change retires the old engine's tail into a crossfade and
-starts a fresh engine from the source history at the frame; a keylock or
-backend change on a running engine does the same with the new engine. From
-the frame on, the lane renders what an engine started there renders
-(`a_keylock_speed_change_renders_on_as_an_engine_started_on_its_frame`,
-`an_engine_batch_renders_on_as_its_engine_started_on_its_frame`), and a second
+starts a fresh engine from the source history at the frame; a pitch change
+that needs another engine layout does the same with the new engine
+(`a_transpose_lands_on_its_frame_and_moves_the_pitch`). From the frame on, the
+lane renders what an engine started there renders
+(`an_engine_batch_renders_on_as_its_engine_started_on_its_frame`), and a second
 change inside the fade fades from what sounds
 (`a_speed_change_within_a_tail_fade_fades_from_what_sounds`). Where no engine
 runs, the renderer refuses to prepare a quantum that would engage an engine

@@ -114,7 +114,12 @@ of the generated `<Name>Change` enum. The enum is `Copy` and `Debug`, has the
 struct's visibility, and names each variant after its field in UpperCamelCase.
 A value field's variant carries the value. A nested live field's variant
 carries the nested change, and the parent change implements `From` for it. The
-derive implements `kithara_config::LiveConfig`:
+derive spells that change by the field type's path with `Change` appended, as
+`Patch` spells `<Type>Patch`, so a nested live type must be a named path and its
+`<Type>Change` must be reachable at the same path; naming the concrete enum
+rather than `<T as LiveConfig>::Change` keeps the conversion coherent when the
+child lives in another crate. The derive implements
+`kithara_config::LiveConfig`:
 
 - `check` runs the one field's check;
 - `apply_change` assigns that field alone, with no check or allocation. A

@@ -217,6 +217,32 @@ seeking — not from `PlayerImpl::current_index`.
   can retain playing intent after natural EOF, but completed audio cannot be the
   audible predecessor of a crossfade.
 
+## Deck settings
+
+The queue relays deck settings; it does not declare them. Each settings group
+has one change operation that takes the owner's change value and returns the
+owner's refusal unchanged, and one read that returns the owner's settings value.
+
+- Track settings (`kithara-play`'s `TrackSettings`: speed plus the nested
+  `kithara-warp` `WarpControls`): `QueueControl::configure_track(TrackSettingsChange)`
+  sends `QueueCommand::ConfigureTrack(change, When::Next)` to every active track and
+  makes it the default of every later one. The change is admitted against every
+  receiver before any lane receives it, so a refused change sends no lane command.
+  A controls change converts with `WarpControlsChange::...into()`. `step_pitch`
+  moves the pitch by a `PitchStep` through the same broadcast.
+- Deck mix settings (`kithara-render`'s `DeckMixSettings`):
+  `QueueControl::mix(at, DeckMixSettingsChange)` sends
+  `QueueCommand::Mix(change, at)`, which the queue forwards to the deck owner.
+- Reads: `track_settings()` returns the accepted deck defaults, `warp_controls()`
+  the controls the deck's fixed backend can play (`None` without keylock), and
+  `mix_settings()` the mix applied by the deck's last receipt. `rate()` and
+  `default_rate()` stay separate: they report the sounding track's speed.
+
+A new field of `WarpControls` or `DeckMixSettings` therefore needs no queue
+command, method or getter. EQ and FX commands are not relays: the queue checks
+band and layout for EQ, and `QueueCommand::Fx` already carries the owner's
+change.
+
 ## Position, playback view, and play()
 
 - `cached_position` is refreshed each `tick`; a `0.0` sample is dropped when the

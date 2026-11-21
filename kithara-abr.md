@@ -45,6 +45,12 @@ Dual-track EWMA — fast (2 s half-life) and slow (10 s half-life); estimate = `
 
 `AbrSettings` is the facade configuration for the controller: it carries both algorithm parameters and injected resources such as the optional parent `CancelToken`. It is `#[non_exhaustive]` and built with `AbrSettings::builder()…build()` (`Default` goes through the builder); `initial_throughput_bps(Some(value))` sets the seed and `initial_throughput_bps(None)` explicitly disables it.
 
+### Smoothing primitive check scope
+
+The architecture check `smoothing_primitive_sites` skips the whole `kithara-abr` crate. The crate owns network throughput statistics: its bandwidth estimator is an `f64` EWMA with a sample-dependent weight and bias correction, returning bits per second. Structurally it has the same shape as a hand-rolled audio-parameter smoother, and no detector rule can separate the two, so the exception is by crate domain rather than by code shape. Audio-parameter smoothing remains owned by the shared smoothing primitive.
+
+The exemption covers every file in the crate, including code added later. Adding audio-parameter processing to `kithara-abr` therefore requires revisiting this exception first. The repository lint policy is the canonical record of the exception.
+
 ## Ownership
 
 - `kithara-abr` owns the public ABR event and value vocabulary: `AbrEvent`, `AbrMode`, `AbrProgressSnapshot`, `AbrReason`, `BandwidthSource`, `BoundsError`, `VariantDuration`, `VariantIndex`, and `VariantInfo`.

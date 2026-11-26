@@ -13,10 +13,10 @@ policy rather than a lint, since `derivable_patch` flags only a hand-spelled
 `humantime` attribute. The `kithara-ui` skin overlays and firewheel parameter
 patches are other types that only share the suffix.
 
-The crate owns no runtime state. Its code depends only on `syn`, `quote`, and
-`proc-macro2`, plus `kithara-workspace-hack` for feature unification on
-non-wasm targets. Expansions name crates by absolute path and re-export
-nothing, so consumers carry the direct dependency their derives require:
+The crate owns no runtime state. Generation uses `syn`, `quote`, and
+`proc-macro2`; `Pool` also uses the published `proc-macro-crate` package for
+dependency identities. Expansions name their runtime owners by absolute path
+and re-export nothing, so consumers carry the dependency their derive requires:
 
 - Patch names `::serde` and `::core`. It also names `::humantime_serde` for a
   `humantime` key and `::kithara_config` for a struct that declares
@@ -24,6 +24,8 @@ nothing, so consumers carry the direct dependency their derives require:
 - Config and ConfigOwner name `::kithara_config` and `::core`.
 - Ranged names `::serde` and `::core`.
 - Event and EventSet name `::kithara_events` and `::core`.
+- Pool names the single manifest-selected pool owner, described below; it uses
+  the published `proc-macro-crate` dependency for package identities.
 
 ## What The Derive Emits
 
@@ -297,3 +299,45 @@ and returns Closed only when all are closed; nonblocking receive returns lag
 immediately, keeps scanning empty/closed members, and reports Empty while any
 member remains open. Publication dispatches the wrapped event with its original
 metadata. Generated paths require a direct `kithara-events` dependency.
+
+## Buffer-Pool Schemas
+
+[PR #1031](https://github.com/zvuk/kithara/pull/1031), currently a draft, adds
+the opt-in `pool` feature. This section describes that proposed API, not merged
+or released behavior.
+
+`Pool` accepts a concrete, nonempty named struct with private `PoolSlot<K>`
+fields. It keeps that struct intact, adds a module-private
+`builder(OverallBudget)` with one required `PoolConfig` setter per field, and
+implements `HasPool<K>` for each key. Storage and region ownership stay in
+`kithara-bufpool`; the derive owns no runtime state.
+
+```rust
+use kithara_bufpool::{Pool, PoolSlot};
+
+#[derive(Pool)]
+pub struct AppPools {
+    bytes: PoolSlot<u8>,
+    samples: PoolSlot<f32>,
+}
+```
+
+Enums, unit or tuple structs, empty schemas, schema generics, visible fields,
+other outer field types, and builder-name collisions are refused with spanned
+diagnostics. Qualified paths ending in `PoolSlot<K>` and aliases for the key
+are supported. Rust checks `PoolKey` bounds and conflicting registrations;
+the macro does not resolve Rust type aliases.
+
+Consumers use one existing dependency path: facade consumers import from
+`kithara::bufpool` with the `bufpool` feature enabled; direct consumers import
+from `kithara_bufpool`. Dependency renames are resolved from the manifest.
+External manifests naming both packages, including dev or target-scoped
+entries, are refused deliberately. A manifest entry alone cannot prove that
+the facade's optional pool module is available. No fallback path or feature
+inference is added. A missing owner and an unreadable or invalid manifest have
+distinct errors; resolver failures retain the queried package and cause.
+
+Self-owner paths use canonical absolute names and self-aliases in both crates
+so their separate doctest crates can resolve the expansion. The schema builder
+reuses the existing `bon` machinery and the existing region construction
+context; buffer acquisition, reclamation, and budget policies are unchanged.

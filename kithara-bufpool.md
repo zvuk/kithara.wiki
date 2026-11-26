@@ -3,13 +3,18 @@
 Contract reviewed from [PR #341](https://github.com/zvuk/kithara/pull/341) and [PR #428](https://github.com/zvuk/kithara/pull/428) (ring section), [source revision `f2a105155`](https://github.com/zvuk/kithara/tree/f2a105155/crates/kithara-bufpool). This records that branch contract, not merged release status or new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/f2a105155/crates/kithara-bufpool/README.md) · [All crates](Crates).
 
 
+The schema declaration sections below describe the replacement API in
+[PR #1031](https://github.com/zvuk/kithara/pull/1031). That PR is still a draft;
+this documentation does not claim merged or released behavior.
+
 ## Ownership
 
 `PoolRegion<S>` owns one immutable schema and one shared `RegionBudget`.
 Cloning the facade clones that owner handle; it does not create another pool or
-counter. Composition roots declare concrete schemas with `pool_schema!` and
-register every slot through the generated typestate builder. Missing,
-duplicate, unknown, and unsupported registrations fail to compile.
+counter. Composition roots declare concrete schemas with `#[derive(Pool)]`
+over private `PoolSlot<K>` fields and register every slot through the generated
+typestate builder. Missing, duplicate, unknown, and unsupported registrations
+fail to compile.
 
 Lower crates accept `PoolRegion<S>` with the narrow `S: HasPool<K>` bounds they
 need. `PoolAlias<Tag, K>` names a distinct physical slot with an existing key's
@@ -18,11 +23,47 @@ element and guard policy; aliases do not share a free list or per-pool counter.
 crate-owned vector and UTF-8 aliases; downstream crates cannot implement raw
 key plumbing or detach a slot from its region.
 
-The public macro must expose construction plumbing to downstream expansion.
+The derive must expose construction plumbing to downstream expansion.
 Every slot therefore carries its region provenance, checked on every dispatch.
 Raw key operations additionally require an unforgeable crate-owned capability.
 Safe downstream code cannot detach a core or attach a slot to another region's
 reported budget.
+
+## Schema declarations
+
+`kithara-bufpool` re-exports `Pool` from the `pool` feature of `kithara-derive`
+alongside the existing opaque `PoolSlot<K>` storage type. The input remains an
+ordinary Rust struct; the derive adds a module-private builder and one
+`HasPool<K>` implementation for each registered key:
+
+```rust
+use kithara_bufpool::{OverallBudget, Pool, PoolConfig, PoolSlot};
+
+#[derive(Pool)]
+pub struct AppPools {
+    bytes: PoolSlot<u8>,
+    samples: PoolSlot<f32>,
+}
+
+let config = || PoolConfig::builder().max_buffers(32).build();
+let pools = AppPools::builder(OverallBudget(64 * 1024 * 1024))
+    .bytes(config())
+    .samples(config())
+    .build()?;
+```
+
+Each field requires one `PoolConfig`; missing, duplicate, and unknown setters
+fail to compile. A repeated key, even through two type aliases, also fails.
+All fields use the existing region construction context and shared budget.
+`PoolSlot` exposes no independent constructor, mutable storage, or extraction
+API. The old `pool_schema!` macro is removed without a compatibility shim.
+
+Facade consumers import the same items from `kithara::bufpool` and enable its
+`bufpool` feature, retaining their existing dependency. Direct consumers import
+from `kithara_bufpool`. The derive resolves that single owner, including a
+renamed dependency, and refuses an external manifest naming both packages
+instead of guessing target or optional-feature reachability. The facade remains
+a re-export; all runtime types and invariants remain owned by bufpool.
 
 With the `test-utils` feature, `testing::TestPools` provides the same byte and
 sample capabilities as the application composition roots. Each test harness
@@ -112,10 +153,10 @@ types into it and `apply` writes only the fields the document names, leaving
 the rest of the built policy standing. Every field is patchable — this config
 holds only numbers and a `Percent`, no live handle a document could not name.
 
-There is no patch type for a region. `pool_schema!` generates a region type per
-consumer, so no shared type exists to derive on; the section naming a
-particular application's pools belongs beside that application's schema
-invocation: the region's byte budget, then one field per pool it declares.
+There is no patch type for a region. Each consumer declares its own schema, so
+the section naming a particular application's pools belongs beside that
+application's schema declaration: the region's byte budget, then one field per
+pool it declares.
 
 `Percent` derives `Ranged` with a private field and bounds `0..=100`.
 `checked` and the generated `Deserialize` refuse invalid shares; document

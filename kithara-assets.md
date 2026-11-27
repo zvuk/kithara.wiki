@@ -206,30 +206,45 @@ handle.
 | `_index/lru.bin` | Monotonic clock + per-root byte accounting |
 | `_index/availability.bin` | Committed ranges and final length per resource |
 
-All three write through `Atomic<R>` and register with a shared `FlushHub`. Two
-tiers:
+All three publish through `IndexFile` with a sibling `NamedTempFile` and atomic
+`persist` rename, and register with a shared `FlushHub`. Two tiers:
 
 - **Non-durable** best-effort: the background worker atomically renames without
-  `sync_data`. Availability uses this tier for its own snapshot. The files it vouches
-  for are a different matter: each availability flush first `sync_data`s the segment
-  files committed since the last one, and only then writes the snapshot. That ordering
-  is what lets a segment commit skip its own barrier (`Barrier::Deferred`) — one flush
-  pays for many segments, off the resource-write path. Reversing it would let the
-  manifest vouch for bytes that never landed.
+  `sync_data`. Availability and byte-only LRU totals use this tier. The files
+  availability vouches for are a different matter: each availability flush first
+  `sync_data`s the segment files committed since the last one, and only then writes
+  the snapshot. That ordering is what lets a segment commit skip its own barrier
+  (`Barrier::Deferred`) — one flush pays for many segments, off the resource-write
+  path. Reversing it would let the manifest vouch for bytes that never landed.
 - **Durable** authoritative: `AssetStore::checkpoint()` runs `flush_durable`
-  (`sync_data` before rename) over every source, including sources the worker last
-  wrote non-durably whose `dirty` flag is now clear, so a checkpoint never leaves a
-  stale worker snapshot behind. The store checkpoints itself when its last handle
-  drops; every index holds the flush hub alive, so waiting for the hub's own teardown
-  would find the sources already gone.
-- Pins and LRU never wait for the worker: their mutators call `flush_sync` eagerly,
-  because a pin lost to a crash would let a live asset be evicted. That eager write
-  bypasses the hub's flush lock, so each disk-backed index serialises its own file
-  under one per-file lock covering both the snapshot and the atomic rename. Without
-  it a flush that snapshotted before an unpin could rename after it and resurrect a
-  pin nobody holds — the asset then outlives every handle and eviction can never
-  reclaim it. The filesystem stays the source of truth: any index may be missing and
-  can be rebuilt.
+  (`sync_data` before rename) over every source, including sources with an
+  in-flight or completed best-effort publication whose `dirty` flag is now clear,
+  so a checkpoint never leaves a stale worker or eager snapshot behind. The final checkpoint belongs to `DiskAssetStore`,
+  whose decorator chain is retained by outstanding resource writers and readers;
+  it runs only after the last reporting resource releases that owner. Failed writes
+  stay dirty for a later signal or checkpoint. The worker and final drop log write
+  errors, while an explicit checkpoint returns the error.
+- Pin changes and LRU `touch`/`remove` call `flush_sync` eagerly, because a pin
+  lost to a crash would let a live asset be evicted. Every eager call completes
+  its own serialized publication or returns its write error, even when another
+  flusher consumed its dirty mark. A byte-only LRU update changes memory
+  immediately and signals the debounced worker instead. Both eager and hub
+  flushes consume the dirty mark before snapshotting, preserve a mark set during
+  I/O, and restore it on failure. Each `IndexCell` owns its publication state:
+  the dirty mark, whether its last successful publication was non-durable, and
+  the lock covering selection, claim, snapshot, rename, and result. A durable
+  checkpoint therefore accounts for an in-flight or completed best-effort
+  publication even after its dirty mark clears. The hub holds only the live
+  source registry and worker coordination; it never holds a hub-wide lock across
+  source I/O. Independent files and disk roots progress independently, and a
+  newer eager obligation cannot be discharged or pruned by an older hub pass
+  because that obligation dies with its owning cell. Durable pin transitions
+  hold the same source lock across the in-memory transition and publication; a
+  failed durable insertion rolls back its own count before returning the error,
+  without removing a pre-existing local reader. Source publication covers both
+  the snapshot and atomic rename, so a flush that snapshotted before an unpin
+  cannot rename after it and resurrect a pin nobody holds. The filesystem stays
+  the source of truth: any index may be missing and can be rebuilt.
 
 ### Pins index
 
@@ -244,7 +259,7 @@ tiers:
   owner of `_index/pins.bin`: it hydrates its own copy, so its next flush republishes a
   snapshot taken before the other store's unpin and resurrects a pin nobody holds. It
   also keeps its own `EvictAssets` `seen` set, so eviction runs again against that
-  stale pinned set. The per-file lock above reaches only one owner, so neither is
+  stale pinned set. The source publication lock above reaches only one owner, so neither is
   serialisable from inside one instance. Share by cheap clone of the handle, or by
   passing the built indices through the builder; never by two stores discovering each
   other through the filesystem.

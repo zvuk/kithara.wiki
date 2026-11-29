@@ -5,7 +5,7 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 ## Ownership
 
 The Host owns the session root sync group and its member values, the shared
-Firewheel graph, session transport, output limiter, metronome, deck, master, and output taps, and
+Firewheel graph, session transport, output limiter, metronome, master and output taps, and
 native or web audio backend. It also owns `HostSettings`, the live sample rate, tempo, metronome and session ducking, and `TransportEvent`, the committed tempo and failure facts published by that transport. The graph registry is only a projection of Host-owned members;
 it must not become a second mutable synchronization topology. On wasm the
 main-thread member owns the sendable synchronization state and desired level;
@@ -212,27 +212,13 @@ each change from its frame.
 
 ## Output taps and metronome
 
-The session output runs per-deck render nodes, mix/master (sum and session
-ducking), limiter, metronome, device. Three taps expose points in that graph:
-
-- `Tap::Deck(DeckId)` carries a single deck's pre-sum stereo stem, after deck
-  mix and FX and before the session master bus sum and limiter, for stem
-  recording, per-deck metering, and isolated deck broadcast. Below the limiter
-  ceiling (with session ducking off), the sum of all active deck stems equals
-  `Tap::Master`; above the ceiling, deck stems remain unlimited while
-  `Tap::Master` reflects limiter attenuation.
-- `Tap::Master` carries the ducked, limited mix without the click, for
-  broadcast and recording oracles.
-- `Tap::Output` carries what the device hears, the limited mix plus the click.
-
-Every tap has at most one consumer group: `Host::attach_outputs(tap, group)`
-refuses a second one with `SessionError::TapActive`, and
-`Host::detach_outputs(tap)` removes it. Attaching a tap whose source node is
-not installed yet (including `Tap::Deck(id)` before the deck installs its graph
-node) stores the request on the control thread and installs its `TapNode` once
-that source node enters the graph, with no allocations on the audio thread.
-Removing a deck retires its `Tap::Deck(id)` node; idle context teardown drops
-all live tap nodes while preserving unfulfilled requests for the next graph.
+The session output runs mix, master (session ducking), limiter, metronome,
+device. Two taps expose it: `Tap::Master` carries the ducked, limited mix
+without the click, for broadcast and
+recording oracles; `Tap::Output` carries what the device hears, the limited mix
+plus the click. A tap has at most one consumer group:
+`Host::attach_outputs(tap, group)` refuses a second one, and
+`Host::detach_outputs(tap)` removes it.
 
 The metronome is Host-owned and reads the session transport's beat grid. While
 enabled and while the session renders, it clicks once on every session beat,

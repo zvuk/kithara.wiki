@@ -16,6 +16,20 @@ Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvu
   `S: HasPool<f32>`. Tensor inputs, copied runtime outputs, and inference scratch all reuse that
   facade's registered sample pool.
 
+## Beat-grid JSON
+
+Schema v2 selects regular timing only when the document BPM determines a
+nanosecond-rounded law that reproduces every source timestamp bit for bit. The document
+carries one tempo: period is derived as 60 / bpm, while regular timing stores phase,
+counted or listed ordinals, and one confidence entry per beat. Grids that do not satisfy
+that exact representability property use explicit points. Both forms decode through
+RawBeatGrid into the same validated vectors, preserving gaps, offsets, downbeats, meter,
+synchronization queries and random access; native TrackAnalysis binary storage is
+unchanged. JSON readers must correctly round floating-point numbers; the Rust workspace
+enables serde_json float_roundtrip for this contract.
+
+Wire contract reviewed from [source revision `b0f0e5a`](https://github.com/gerasim13/kithara/tree/b0f0e5a3215eb61bfe1ca615aab0daf232b80991/crates/kithara-beat/src/grid).
+
 ## Backends
 
 `nn` is the neural pipeline below; one `embed-*-model` feature adds the bundled weights and

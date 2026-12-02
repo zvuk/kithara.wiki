@@ -35,7 +35,14 @@ and bounds the run sequence incrementally before storing each next run, then
 expands only the fully checked sequence. Meter owns overflow-safe bar membership
 across the full signed 64-bit ordinal range.
 
-Wire contract reviewed from [source revision `43b6e58`](https://github.com/gerasim13/kithara/tree/43b6e583be312428f00948c816bcc0929bb41d73/crates/kithara-beat/src/grid).
+The wire state is a string. Run staging rejects non-increasing restored times
+within and between runs before point expansion; the raw writer enforces the
+same finite-time and strict ordinal/time order. Prefix fitting grows from two
+beats by doubling before bounded refinement, with total probed lengths bounded
+by O(n log 65535). Every emitted timestamp remains exact; globally minimal run
+count is not promised.
+
+Wire contract reviewed from [source revision `ba22704611`](https://github.com/gerasim13/kithara/tree/ba22704611d9298056bbc5153830f758e0fbd65d/crates/kithara-beat/src/grid).
 
 ## Backends
 

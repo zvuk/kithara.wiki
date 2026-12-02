@@ -182,6 +182,28 @@ callee resolution. Attributed helpers are excluded because an attribute can chan
 call or code-generation semantics; multi-statement logging proxies belong to the
 ast-grep rule.
 
+### Repair guidance ownership
+
+A check's optional repair operation supplies both availability and execution.
+Reporting has no separate rule or crate catalog: the check owns whether a repair
+exists, and the ratchet owns command construction and presentation. Guidance is
+attached after cache lookup so stored source analysis stays independent of the
+current presentation metadata.
+
+Native adapters retain the native tool as the owner of matching, exclusions and
+suggestion applicability. A reporting pass that includes more context must not
+expand the rewrite promise. The adapter uses observed native applicability,
+including filename corrections, rather than a second interpretation of the
+tool's rules or globs.
+
+Reporting remains read-only and preserves finding identity, severity, counts and
+verdicts. Human groups, focused failures and ratchet Markdown/JSON share applicable
+guidance; raw streams keep their existing framing. The command still enforces
+clean-tree protection and conservative skips, so guidance never guarantees that
+every occurrence will be rewritten.
+
+This boundary follows [source revision `15ffafdb8`](https://github.com/zvuk/kithara/tree/15ffafdb8cdf2ea21152f1ec39e1c0182d7a0fc7/crates/kithara-devtools).
+
 ## Architecture visualization (`viz`)
 
 One lossless source-evidence graph is built, then scope and level of detail

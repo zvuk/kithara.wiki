@@ -29,9 +29,13 @@ grids survive exactly. Bar lines are not transported: BeatGridModel derives them
 meter. Per-beat confidence is not part of the wire; raw detector confidence stays in the
 binary TrackAnalysis, which is unchanged. No other schema version is read. JSON readers must
 correctly round floating-point numbers; the Rust workspace enables serde_json
-float_roundtrip for this contract.
+float_roundtrip for this contract. The document must be an object. Both the
+validated model and writer enforce at most 262,144 beats. The reader validates
+and bounds the run sequence incrementally before storing each next run, then
+expands only the fully checked sequence. Meter owns overflow-safe bar membership
+across the full signed 64-bit ordinal range.
 
-Wire contract reviewed from [source revision `029fc98`](https://github.com/gerasim13/kithara/tree/029fc98dbed6f4f55c3aaaec10486eaea3b119a3/crates/kithara-beat/src/grid).
+Wire contract reviewed from [source revision `43b6e58`](https://github.com/gerasim13/kithara/tree/43b6e583be312428f00948c816bcc0929bb41d73/crates/kithara-beat/src/grid).
 
 ## Backends
 

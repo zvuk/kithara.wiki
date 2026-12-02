@@ -4,6 +4,10 @@ Pure source-grid geometry, phase matching and tempo trajectories. Link owns
 command delivery and correction renewal; Warp owns rendering and native
 stretch-engine admission.
 
+Meter owns integer bar membership. It compares modular residues instead of
+subtracting ordinals, so model derivation and grid validation agree across the
+entire signed 64-bit beat/origin range without saturation or overflow.
+
 ## Sounding correction
 
 A drift correction MUST retain the sounding velocity and its exact media

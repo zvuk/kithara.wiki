@@ -18,17 +18,20 @@ Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvu
 
 ## Beat-grid JSON
 
-Schema v2 selects regular timing only when the document BPM determines a
-nanosecond-rounded law that reproduces every source timestamp bit for bit. The document
-carries one tempo: period is derived as 60 / bpm, while regular timing stores phase,
-counted or listed ordinals, and one confidence entry per beat. Grids that do not satisfy
-that exact representability property use explicit points. Both forms decode through
-RawBeatGrid into the same validated vectors, preserving gaps, offsets, downbeats, meter,
-synchronization queries and random access; native TrackAnalysis binary storage is
-unchanged. JSON readers must correctly round floating-point numbers; the Rust workspace
-enables serde_json float_roundtrip for this contract.
+Schema v1 is one fixed-shape document: `v`, `state`, `model`, `rev`, `bpm`, `dur`,
+`meter` and `beats`, every field always present and never null. `meter` is
+`[beats_per_bar, origin_ordinal]` with `[0, 0]` meaning no meter; `dur` `0` means unknown.
+`beats` is a list of runs `[ordinal, start, step, count]`, each restoring `count`
+consecutive ordinals at `round((start + i * step) * 1e9) / 1e9`. The writer emits a
+multi-beat run only when every restored timestamp is bit-identical to the source; any other
+beat is a one-beat run with its original value, so gaps, negative origins and nonuniform
+grids survive exactly. Bar lines are not transported: BeatGridModel derives them from the
+meter. Per-beat confidence is not part of the wire; raw detector confidence stays in the
+binary TrackAnalysis, which is unchanged. No other schema version is read. JSON readers must
+correctly round floating-point numbers; the Rust workspace enables serde_json
+float_roundtrip for this contract.
 
-Wire contract reviewed from [source revision `b0f0e5a`](https://github.com/gerasim13/kithara/tree/b0f0e5a3215eb61bfe1ca615aab0daf232b80991/crates/kithara-beat/src/grid).
+Wire contract reviewed from [source revision `029fc98`](https://github.com/gerasim13/kithara/tree/029fc98dbed6f4f55c3aaaec10486eaea3b119a3/crates/kithara-beat/src/grid).
 
 ## Backends
 

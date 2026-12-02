@@ -319,11 +319,18 @@ client images are pinned by `.config/ci-pins.toml`; credentials stay outside
 the repository.
 
 Each trust scope has a separate bucket, writer credential, and quota. A scope
-may name its own quota, because the trusted scope carries the layers every job
-restores while a review scope carries whatever its branches publish. A quota is
+may name its own quota to match the layers its jobs produce and reuse. A quota is
 written in whole binary units; any other spelling fails the start instead of
 being read as a different size. The service binds only to host loopback and
 the CI Docker network.
+
+Jobs explicitly declare `KITHARA_CACHE_TRUST` as `quarantine`, `review`, or
+`trusted`. An absent value resolves to Quarantine so an incomplete executor
+configuration cannot inherit dependency-source publication privileges. Invalid
+values fail the job. Lane preparation resolves trust once for its local
+namespaces. All three entry points (`ci run`, direct `ci lane`, and `cache-exec`)
+export canonical resolved trust to their child commands. Windows declares
+Review in its workflow environment before bootstrap.
 
 The compiler cache sits under its own prefix and has no age rule. An age rule
 measures an entry's write, and a hit does not renew it, so it would expire
@@ -346,6 +353,17 @@ The same bucket holds the content-keyed target and source snapshots. They keep
 age rules, and live longer than any compiler entry would, because an object a
 lock file still names is still the right answer. Their prefixes must not
 overlap, because S3 lifecycle applies the earliest matching expiry.
+
+Dependency sources are restored from the bucket the job's credentials own.
+Review and Trusted main jobs publish sources to that same bucket. Quarantine,
+missing trust, and non-main jobs skip publication before invoking the cache
+client. The trust label selects local namespaces; credentials enforce remote
+bucket access.
+
+The lane summary records skipped or unavailable publication with pipeline kind,
+resolved trust, and reason. Missing local prerequisites remain nonfatal because
+the source layer accelerates a build that can fetch its own dependencies. A
+publication that is attempted and fails still fails the lane.
 
 ## Stress run ownership
 

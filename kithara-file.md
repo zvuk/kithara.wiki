@@ -40,9 +40,13 @@ There is no global or lazily inferred pool.
   resource is `Committed`. An announced-but-uncommitted length yields `Waiting`; an in-range range
   not yet written returns `WaitBudgetExceeded` (→ `Pending` / need-data) so the reader holds
   rather than terminating. See [kithara-stream contracts](kithara-stream) "End-of-stream contract".
-- Known length blends the announced total (`FileCoord::total_bytes`, seeded from
-  response metadata) with the committed `AssetReader::len()`, announced first. When a commit has no
-  explicit final length, the committed reader length is canonical. A ranged response
+- Known length uses the response-local announced total, the pending resource's
+  validated declared extent, and the committed reader length. The elected writer
+  announces a validated full extent before publishing body bytes, so joined readers
+  can discover container duration before commit. Fetch steering still uses its own
+  response contract; taking over a writer requires validating the new response.
+  When a commit has no explicit final length, the committed reader length is canonical.
+  A ranged response
   takes its full total from `Content-Range`; its slice `Content-Length` is never treated as the
   resource total. If a server ignores the initial bounded range and returns a full `200` without
   `Content-Range`, that full response's `Content-Length` is the resource total.

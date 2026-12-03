@@ -29,7 +29,11 @@ keeps codec gain/reset in libopus, and leaves container trim to the existing
 pipeline. APE supports 16-bit little-endian PCM; retained decoded PCM is admitted
 to the pool, and a shorter final frame replaces the prior frame length. Standard
 MP4 and Ogg permit seeks during software demux construction; Ogg uses the terminal
-granule to establish its valid extent.
+granule to establish its valid extent. During Ogg construction, the source's seek
+contract is queried to resolve an unknown opening length snapshot before the
+format reader opens. The resolved length remains in the shared decoder handle;
+Audio does not overwrite it with its older snapshot. A supplied unknown length
+remains unprobed when construction seeking is disabled.
 
 The native FLAC codec installs a dfLa cookie, including when STREAMINFO came from
 another carrier. Native ALAC obtains valid frames from the packet table. Native

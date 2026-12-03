@@ -346,9 +346,13 @@ the existing pending resource without another cache acquire.
   survivor's next `try_take_writer()` takes over — one writer at any instant, role
   migratable.
 - The key is the `ResourceKey`, matching the granularity at which the store shares a
-  resource. HTTP-response metadata (content length, codec) is **not** in the index:
-  only the elected writer epoch sees response headers, so other consumers rely on
-  availability, the committed `final_len`, and byte-probe codec detection.
+  resource. A current writer epoch may announce an immutable reader-visible byte
+  extent. Joined consumers can read that extent without taking a demand lock;
+  repeated announcements must agree, and a stale epoch cannot publish one. The
+  announcement changes neither byte availability nor committed state. This lets a
+  joined decoder discover a finite container's duration before playback. HTTP
+  headers and codec metadata remain in the protocol owner; absent an announced
+  extent, consumers use the committed `final_len`.
 
 ## Resource transactions
 

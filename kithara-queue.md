@@ -17,6 +17,18 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 - `Queue::new` calls `PlayerImpl::set_auto_advance_enabled(false)`: the queue is the
   sole auto-advance orchestrator.
 
+## Receiver release and slot reuse
+
+[Source contract](https://github.com/zvuk/kithara/tree/e15ff129982d884de465d7f485cf09b02a72a2e6/crates/kithara-queue).
+
+Queue owns the handoff from a receiver marked `Leaving` to a staged receiver
+on the same slot. A newly accepted target stays pending until that receiver
+reports `Released`; no new seat or fade is submitted across its unfinished
+release. This orders cancellation cleanup before the successor's command basis
+and prevents a late detach from invalidating the accepted successor. A paused
+seat exchanging the actual current receiver still retains its own receipt
+barrier.
+
 ## Construction and config
 
 `Queue::new(QueueConfig<S>)`; `QueueConfig<S>` is a `bon` builder. Its required

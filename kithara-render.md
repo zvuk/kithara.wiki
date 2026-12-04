@@ -2,6 +2,17 @@
 
 Documentation reviewed from [source revision `41918f1c9`](https://github.com/zvuk/kithara/tree/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-render). This records the documented contract at that revision; it is not a new runtime validation. [API and usage](https://github.com/zvuk/kithara/blob/41918f1c9fca0231f34bdad4ba9b3d040ca0b08b/crates/kithara-render/README.md) · [All crates](Crates).
 
+## Timed receiver seating
+
+[Source contract](https://github.com/zvuk/kithara/tree/e15ff129982d884de465d7f485cf09b02a72a2e6/crates/kithara-render).
+
+The audio-thread deck owns occupancy at the command's execution frame.
+`DeckPart::Replace` seats a receiver stopped in any valid slot: an empty slot
+accepts it directly; an occupied slot returns its previous PCM off RT and
+retains the configured eviction tail. `Attach` remains an empty-slot-only
+operation. The control thread must not choose a seating verb from a snapshot:
+a command receipt may be available before the updated snapshot is published.
+
 ## Ownership
 
 This crate owns the producer-side render stage of one track and the render

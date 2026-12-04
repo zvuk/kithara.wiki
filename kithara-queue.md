@@ -19,15 +19,21 @@ Documentation reviewed from [source revision `19ca073f2`](https://github.com/zvu
 
 ## Receiver release and slot reuse
 
-[Source contract](https://github.com/zvuk/kithara/tree/e15ff129982d884de465d7f485cf09b02a72a2e6/crates/kithara-queue).
+[Source contract](https://github.com/zvuk/kithara/tree/81832ea3159e3740986bd5a837ab81381d481e61/crates/kithara-queue).
 
-Queue owns the handoff from a receiver marked `Leaving` to a staged receiver
-on the same slot. A newly accepted target stays pending until that receiver
-reports `Released`; no new seat or fade is submitted across its unfinished
-release. This orders cancellation cleanup before the successor's command basis
-and prevents a late detach from invalidating the accepted successor. A paused
-seat exchanging the actual current receiver still retains its own receipt
-barrier.
+Queue owns active and staged slot reservations. After an active occupant is
+reaped, a staged `Leaving` receiver can remain the slot's only reservation.
+Eviction selection prefers that reservation over taking an active receiver's
+slot; it remains reserved until the receiver lets it go.
+
+An accepted successor waits while a same-slot `Leaving` receiver still holds
+or joins the deck and has not reported `Released`. A detached failed receiver
+does not delay its successor. This orders cancellation cleanup before the
+successor's command basis and prevents a late detach from invalidating it.
+
+A paused seat exchanging the assigned `Role::Current` receiver retains its
+receipt barrier even when that receiver is `Ended` or `Failed`; `Released`
+does not retain the barrier. Sounding-track queries do not decide ownership.
 
 ## Construction and config
 

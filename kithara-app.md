@@ -200,7 +200,18 @@ Expansion is strict with one designed exception. A `drm.providers` entry whose r
 
 Secret values stay outside the tracked configuration. Typed configuration contains resolved values and must not be serialized or logged. Public configuration examples must contain placeholders only.
 
+At [source revision `e0f627fd9a`](https://github.com/zvuk/kithara/commit/e0f627fd9a4a59e897be519b5d97eb69c480ce84),
+the app's asset layout binds roots on a DRM provider's domains to its cipher configuration, in addition to
+query identity and any caller discriminator. The layout hashes this material into the root and omits the
+provider configuration from diagnostics. Correcting a cipher therefore cannot reuse a previously processed
+key or media from that provider; unchanged ciphers retain stable identities.
+
 ### Signed macOS distribution
+
+At that same revision, packaging first renders audio from every shipped production Zvuk HLS startup track
+through the real source registration and its asynchronous key grant. This requires the existing verification
+session in `KITHARA_DRM_PROD_AUTH_TOKEN` as well as the production DRM parameters. Unavailable media,
+a rejected session, or failed decryption stops packaging before building and signing the universal slices.
 
 The distribution contract at [source revision `4a690c083f`](https://github.com/gerasim13/kithara/commit/4a690c083f717a326073c13cbd0cf5fd561db5f8)
 includes the stock Zvuk source and native credential store. It uses the existing `app.yaml`, build-environment

@@ -224,12 +224,16 @@ The bundle's resources are immutable after signing. Its writable configuration i
 `~/Library/Application Support/Kithara/kithara.yaml`, so saving user data cannot invalidate the bundle's seal.
 Explicit configuration and UI-package overrides remain outside the bundle.
 
+`just release app --identity 'Apple Development: Your Name (TEAMID)'` creates
+`target/release-app/Kithara.app` and writes `Kithara-macos-universal.zip` with its SHA-256 sidecar at the
+workspace root. `KITHARA_APP_SIGN_IDENTITY` can supply the signing identity. The build requires application
+parameters through `KITHARA_DRM_REQUIRE` validation.
+
 Packaging requires an explicitly selected Keychain signing identity, verifies the signature and rejects
-non-system dynamic dependencies before delivering the application archive. Development signing identifies the
-signer but does not provide Developer ID distribution trust or notarization; Gatekeeper may block a downloaded
-copy. See the [macOS build and distribution instructions](https://github.com/gerasim13/kithara/blob/4a690c083f717a326073c13cbd0cf5fd561db5f8/crates/kithara-app/README.md#macos-application)
-for the command, runner prerequisites and recipient instructions. The same command now requires all application
-parameters through the existing `KITHARA_DRM_REQUIRE` validation.
+non-system dynamic dependencies before delivering the application archive. The archive is not notarized.
+Development signing identifies the signer but does not provide Developer ID distribution trust. Gatekeeper
+may require **System Settings > Privacy & Security > Open Anyway**; managed Macs can prohibit that override.
+Distribution without this manual approval requires Developer ID Application signing and Apple notarization.
 
 At [source revision `92ec740258`](https://github.com/gerasim13/kithara/commit/92ec740258bcd9d519546ff2bcfafe7954a379e5),
 the protected release job owns the signing Keychain's unlocked interval and serializes access to it.
@@ -240,6 +244,15 @@ scoped to the release environment; the password MUST be masked. Unlocking passes
 and `after_script` locks the Keychain after successful and failed builds. The signing key and its password
 MUST NOT enter application resources, command arguments or job output. A dedicated Keychain does not isolate
 jobs sharing the same macOS user while it is unlocked.
+
+### Runtime logging
+
+Packaged macOS builds enable `system-log` and send runtime events to Unified Logging. In Console.app, filter
+by subsystem `com.kithara.app` and category `runtime`. `RUST_LOG` selects the event filter; when it is absent,
+`app.log_directives` supplies the filter.
+
+Local builds write `app.log` in the working directory. `KITHARA_LOG_FILE` selects another file, and enabling
+`--features system-log` selects the packaged macOS destination locally.
 
 ### Crate sections
 

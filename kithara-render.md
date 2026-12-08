@@ -13,6 +13,23 @@ retains the configured eviction tail. `Attach` remains an empty-slot-only
 operation. The control thread must not choose a seating verb from a snapshot:
 a command receipt may be available before the updated snapshot is published.
 
+## Dropout clock
+
+[Source contract](https://github.com/zvuk/kithara/tree/18d72ca10973d076552777adb84f8c9519b07d62/crates/kithara-render).
+
+`TrackClock { Media, Session }` selects how a track recovers missing PCM.
+`Media` is the default and resumes at the stopped frame. For `Session`, the RT
+track pays the missed lane-frame span from recovered PCM (`pay_owed`) before
+making it audible, so playback stays on the session timeline. If the returned
+PCM cannot cover that debt, the track stays silent and remains in the underrun.
+A start, stop, adopted segment or replacement ends the old underrun as not
+recovered and clears its debt without dropping frames from the new segment.
+Both clocks retain the same underrun event and missed-frame accounting contract.
+
+[Play](kithara-play#dropout-clock-ownership) sends the track-owned setting as
+`DeckPart::Clock { slot, clock }`; [Link](kithara-link) chooses it from SYNC
+state. Recovery under session time needs no control-side jump or alignment.
+
 ## Ownership
 
 This crate owns the producer-side render stage of one track and the render

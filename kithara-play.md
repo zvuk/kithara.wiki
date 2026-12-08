@@ -106,6 +106,21 @@ diagnostic belongs to the off-RT consumer of that event.
 
 Terminal-failure contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-play).
 
+## Dropout clock ownership
+
+[Source contract](https://github.com/zvuk/kithara/tree/18d72ca10973d076552777adb84f8c9519b07d62/crates/kithara-play).
+
+The play track owns the requested dropout clock and accepts
+`TrackCommand::Clock(TrackClock)` even while unseated. A seated change goes to
+its slot as a `DeckPart::Clock` batch. When a non-`Media` track is seated or
+replaced, Play appends that part after `Attach` or `Replace` in the same batch,
+so the fresh RT track has the clock before rendering. The setting survives
+load and seating; it is not inferred from a snapshot or from PCM recovery.
+
+[Link](kithara-link) chooses session time for a synced track and media time
+otherwise. [Render](kithara-render#dropout-clock) owns recovery and owed-frame
+discard; Play does not restore phase by scheduling another seek after an underrun.
+
 ## Tempo & Key-Lock
 **A track's speed changes on a frame of its own output, through its render
 lane.** Every track the worker opens gets a [kithara-render](kithara-render)

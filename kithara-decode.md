@@ -94,6 +94,15 @@ so the build decision and the gate's readiness decision cannot disagree.
 - **Frame offset is cumulative**, anchored to `landed_at` on seek. `frame_at`
   rounds half-up so it agrees with `frames_to_trim`; a floor would disagree by
   one frame at a mid-playback recreate.
+- **Packet clock resolution bounds rounding.** The demuxer supplies immutable
+  `TrackInfo::packet_tick`: one fMP4 media-timescale tick, one Symphonia time-base
+  tick, 1 us for Android extractor timestamps, and zero for Apple's exact
+  frame-counted tables. Durations are floored to whole nanoseconds. A forward
+  timestamp lead re-anchors only when it is at least one frame and strictly
+  greater than that tick. A smaller lead keeps the cumulative source mapping;
+  a genuine larger gap still contributes to `timeline_gap_frames`. A hole
+  smaller than one coarse tick cannot be distinguished from rounding.
+  [Source contract](https://github.com/zvuk/kithara/tree/1a1eaa70179390f3fcb000d7bbd483259d24e1ae/crates/kithara-decode/src/composed).
 - **Zero-frame budget** (`ZERO_FRAME_BUDGET`). Queue codecs absorb input without
   producing PCM, so the loop reports `SourcePending` rather than consuming the
   demuxer to EOF. Positive PCM output and every seek reset the counter.
@@ -106,20 +115,18 @@ so the build decision and the gate's readiness decision cannot disagree.
 
 Two steps, split across the demuxer and `ComposedDecoder`.
 
-1. **Demuxer back-off.** `Demuxer::seek(target, priming)` parks the cursor before
-   the target. `CodecPriming` covers two distinct needs: MDCT/SBR/PS warm-up
-   (pre-target packets must be decoded so overlap-add and QMF state converge) and
-   at least one whole codec packet, so the trim lands on a packet boundary. The
-   second is derived from `access_unit_frames` and the track `sample_rate` — no
-   magic millisecond constants. Backends that prime internally keep
-   `CodecPriming::default()`; `AppleCodec` carries the only per-codec table, and
-   its values are pinned in `apple/codec.rs`. HE-AAC v1/v2 are seen as `AacLc` by
-   both the fMP4 init parse and the codec layer; fdk-aac auto-detects SBR.
+1. **Demuxer back-off.** `codec::seek_preroll` owns the shared frame policy:
+   declared priming packets times the access unit first, then declared priming
+   frames, otherwise codec warm-up units times the access unit. With no declared
+   priming, AAC needs four access units and MP3 two; a codec without a warm-up
+   has none. Symphonia and fMP4 convert that same frame count into their native
+   seek coordinates. This preparation does not change the requested output frame.
+   [Source contract](https://github.com/zvuk/kithara/tree/1a1eaa70179390f3fcb000d7bbd483259d24e1ae/crates/kithara-decode/src/codec.rs).
 
-   For `Fmp4` the back-off may cross a segment boundary. `Fmp4SegmentDemuxer` then
-   decode-and-discards the tail of the prior segment so SBR converges across it,
-   and reads stay confined to the pre-roll segment plus the target segment —
-   never a prefix walk from segment 0. `byte_margin` drives the `PrerollHint`.
+   fMP4 chooses its segment at the pre-roll position even without declared
+   packets, so warm-up can cross the preceding segment boundary. Declared
+   priming retains the segment-start landing required by the native codec.
+   Decoding then discards pre-target output; it does not walk from segment zero.
 2. **Sample-accurate trim.** `pending_seek_target` drops whole pre-target frames,
    then trims leading samples of the straddling frame so the emitted chunk starts
    exactly at the target rather than at the packet boundary. Queue codecs hold the

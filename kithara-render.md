@@ -30,6 +30,22 @@ Both clocks retain the same underrun event and missed-frame accounting contract.
 `DeckPart::Clock { slot, clock }`; [Link](kithara-link) chooses it from SYNC
 state. Recovery under session time needs no control-side jump or alignment.
 
+## Resident retirement and source observation
+
+[Source contract](https://github.com/zvuk/kithara/tree/3f1efd8c22bac3170d433d4647233ca3c512ae2d/crates/kithara-render).
+
+A dispatcher release completes only after its resident has been cancelled and
+dropped. A pending load refusal also follows that cleanup and keeps its own
+request identity. This acknowledgement covers the source resident; it does
+not assert that a separate audio-thread consumer has already been reclaimed.
+
+The worker transfers the source's read-only playhead through `OpenedPcm` to
+[Play](kithara-play#lane-lifetime-and-source-observation). The PCM receiver and
+RT slot retain no source duration or cache-query capability. Their frontier
+and terminal result come from admitted and consumed PCM packets. Source
+failure remains distinct from natural EOF, and a source duration estimate
+cannot move the exact terminal frame.
+
 ## Ownership
 
 This crate owns the producer-side render stage of one track and the render

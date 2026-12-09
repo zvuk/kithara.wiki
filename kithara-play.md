@@ -106,6 +106,32 @@ diagnostic belongs to the off-RT consumer of that event.
 
 Terminal-failure contract source: [revision `39d93064ec16`](https://github.com/zvuk/kithara/tree/39d93064ec16ebb1a69e752e86f58f810cfd0bb1/crates/kithara-play).
 
+## Lane lifetime and source observation
+
+[Source contract](https://github.com/zvuk/kithara/tree/3f1efd8c22bac3170d433d4647233ca3c512ae2d/crates/kithara-play).
+
+The play track owns one lane lifecycle, including retirement before opening
+returns a resident identity. Closing admission first consumes available
+replies, hands remaining validated intent back to local configuration, and
+retires the source observation. A late reply cannot reopen that source scope
+or overwrite settings for a fresh load. Queue keeps a released track until
+its source retirement is acknowledged, including when a full dispatcher
+requires a later admission turn.
+
+`lane_receipt` returns each `Settled<LaneFrame>` once. Link applies its own
+correction context before forwarding the result, and Queue drains both active
+and parked tracks. No historical verdict map or unresolved session-clock
+conversion keeps completed lane results alive. Full command payloads survive
+while a pending, current, in-flight or parked plan still needs them; expired
+payloads are reclaimed off RT without losing selected preparation failures.
+
+The accepting source scope owns the playhead observation received from the
+worker. `TrackSnapshot.cached` reads it when the control snapshot is published,
+so cache progress needs no render turn. Closing admission drops the handle;
+a retired late open cannot install it. Queue reports the maximum of this
+source-cached span and the RT slot's packet-derived frontier. A fresh source
+does not inherit the previous source's cached progress.
+
 ## Dropout clock ownership
 
 [Source contract](https://github.com/zvuk/kithara/tree/18d72ca10973d076552777adb84f8c9519b07d62/crates/kithara-play).

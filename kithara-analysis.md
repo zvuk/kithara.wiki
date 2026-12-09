@@ -59,6 +59,28 @@ Missing measurements remain distinct from measured silence. A no-default-feature
 reader loads the values and runs range/bar queries without decoder or DSP
 engines; analyzer features add production work only when explicitly selected.
 
+## Configured raw-energy band layouts
+
+[Source contract](https://github.com/zvuk/kithara/tree/21cca09aef74f3bca137813085776c95b75d5b95/crates/kithara-analysis).
+
+Analysis parameters select four raw-energy bands with declared edges, or a
+fifth band by splitting the high band. The waveform owner supplies that window
+operation; the default four-band path stays unchanged. Energy stores broadband
+plus the measured bands, so `EnergyMap::channels()` is a band-value count and
+`channel_layout()` is the native source PCM layout. Readers must use the stored
+shape rather than assume five values per bin.
+
+Band/edge identity participates in persistence and resume admission. An
+incompatible checkpoint is refused; older energy v2 data is recomputed under
+the v3 method rather than served as the new shape. Raw energy and independently
+requested BS.1770 loudness stay separate artifacts of one source/revision.
+Equal raw RMS does not imply equal weighted loudness.
+
+`is_context_limited` marks measured bin zero conservatively. With partial or
+out-of-order coverage its current predicate uses availability of that bin,
+not proof that source frame zero itself was covered. Readers still consult
+coverage and method provenance; the marker does not invent a measured range.
+
 ## Track analysis
 
 `AnalyzerBuilder<B, S>` is the public selector. `new(PoolRegion<S>)` requires

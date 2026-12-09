@@ -17,6 +17,17 @@ the unfiltered channels. Per-channel powers are combined after squaring, so
 antiphase stereo cannot disappear through mono folding. Window context and
 coverage stay explicit; an unavailable window is not measured silence.
 
+## Configured energy layout
+
+[Source contract](https://github.com/zvuk/kithara/tree/21cca09aef74f3bca137813085776c95b75d5b95/crates/kithara-waveform).
+
+`AnalysisParams` owns the shared LR4 edges. Raw-energy consumers may request
+four bands or a fifth split in the high band; only that requested five-band
+path runs the additional small split bank. The default four-band calculation
+is unchanged. Analysis carries the chosen shape/provenance into its energy
+artifact and checkpoint, so it cannot restore a five-band state as four-band
+data or silently relabel custom edges.
+
 ## Ownership
 
 This crate owns the waveform value (`Bucket`, `Waveform`), its byte codec, its

@@ -142,7 +142,7 @@ extraction.
 
 ## Shared tempo admission and publication
 
-[Source contract](https://github.com/zvuk/kithara/tree/c128bbf6edacc84ea35ed26763e3b7637d887363/crates/kithara-host).
+[Source contract](https://github.com/zvuk/kithara/tree/76e37237e7e13faf83d238917ab9fa3faf7dddbd/crates/kithara-host).
 
 Host owns the common tempo intent and accepted trajectory. It reserves root
 capacity and prepares only the affected sounding participants at one session
@@ -165,6 +165,11 @@ for an exact frame is explicitly refused on the changed axis. General future
 operation replacement remains subject to each operation's existing identity
 and executor contract. A runtime source failure after publication is separate
 from admission refusal; publication does not promise source availability.
+A child lane's execution fault does not roll back the published root or its
+peer. If the root applies, its caller still receives the applied frame while
+the failing child retains its own typed refusal. Before publication, a
+participant refusal instead aborts admission and leaves the accepted tempo
+and peer lane unchanged.
 
 ## Host settings and session transport
 

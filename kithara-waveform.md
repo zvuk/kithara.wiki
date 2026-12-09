@@ -5,6 +5,18 @@ Documentation reviewed from [source revision `4a470dd2c`](https://github.com/zvu
 Contracts and invariants of the three-band display waveform. The README owns
 the overview and the feature list.
 
+## Shared display and raw-power windows
+
+[Source contract](https://github.com/zvuk/kithara/tree/85afb519af45b2a2cabff7fa8ecc4a593fef862c/crates/kithara-waveform).
+
+The LR4 window owner can produce display peaks and native-channel band
+mean-square power from one filter pass. The analysis owner uses that shared
+pass when waveform and energy are requested together; an energy-only request
+does not allocate a full display waveform. Broadband power is measured from
+the unfiltered channels. Per-channel powers are combined after squaring, so
+antiphase stereo cannot disappear through mono folding. Window context and
+coverage stay explicit; an unavailable window is not measured silence.
+
 ## Ownership
 
 This crate owns the waveform value (`Bucket`, `Waveform`), its byte codec, its

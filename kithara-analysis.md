@@ -29,6 +29,36 @@ provenance, but no calibrated maximum frame error suitable for
 `FrameUncertainty`. A future adapter must consume that real fact rather than
 substitute zero or reinterpret confidence as timing error.
 
+## Source-addressed DJ measurements
+
+[Source contract](https://github.com/zvuk/kithara/tree/85afb519af45b2a2cabff7fa8ecc4a593fef862c/crates/kithara-analysis).
+
+Energy and loudness use the same source identity, frame axis and publication
+owner as beat and waveform results. Native channel layout is retained at
+admission; a layout-sensitive pass refuses a foreign layout before recording
+coverage. Raw broadband/band power remains distinct from K-weighted loudness.
+Waveform and energy share the waveform owner's LR4 window pass rather than
+running two filter banks. Key notation belongs to `kithara-key`; Camelot and
+Open Key are views of one tonic/mode value, not separate mutable key state.
+
+The opt-in loudness engine publishes BS.1770/EBU R128 gated integrated loudness,
+four-times true peak and optional loudness range. Silence or content below the
+absolute gate leaves the summary absent. Out-of-order ranges retain the source
+history needed to measure each frame once; filling an island or restoring a
+checkpoint must agree with sequential measurement to the declared tolerance.
+Retained PCM and measured coverage are validated together when restoring.
+
+Active bounds have one owner selected when the pass is built. Energy owns them
+when selected; otherwise loudness uses unweighted segment power at the shared
+-48 dBFS threshold. The fingerprint identifies which method produced them.
+No extra filter pass or competing bounds writer is introduced.
+
+These immutable results live in the existing `TrackAnalysis` binary document:
+energy, loudness and bounds retain their own method identity and validity.
+Missing measurements remain distinct from measured silence. A no-default-feature
+reader loads the values and runs range/bar queries without decoder or DSP
+engines; analyzer features add production work only when explicitly selected.
+
 ## Track analysis
 
 `AnalyzerBuilder<B, S>` is the public selector. `new(PoolRegion<S>)` requires

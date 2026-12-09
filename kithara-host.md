@@ -140,6 +140,32 @@ stopped. Decode resampling, the Stream-to-decode hook,
 worker scheduling, fades, and playback semantics are not redesigned by this
 extraction.
 
+## Shared tempo admission and publication
+
+[Source contract](https://github.com/zvuk/kithara/tree/c128bbf6edacc84ea35ed26763e3b7637d887363/crates/kithara-host).
+
+Host owns the common tempo intent and accepted trajectory. It reserves root
+capacity and prepares only the affected sounding participants at one session
+frame. A participant refusal cancels the unaccepted group without changing the
+accepted root map or peer lane. An exact request keeps its frame and refuses
+when that frame is no longer admissible; earliest intent can wait and coalesce
+before admission without projecting unsent work.
+
+The shared publication decision separates acceptance from native application.
+Once every vote is ready, the last vote can publish atomically without another
+owner turn; expiry or refusal that wins first aborts the same decision. Root
+callback votes are silent and worker refill does not wait for an owner pass.
+Before consuming receipts or withdrawing a request, Host adopts a decision
+that already published. A late owner poll or cancellation cannot relabel that
+accepted change as an aborted admission. Native receipts still settle its
+application and retain the original caller/root identity.
+
+Axis restart preserves an earliest request's identity when replayed; a request
+for an exact frame is explicitly refused on the changed axis. General future
+operation replacement remains subject to each operation's existing identity
+and executor contract. A runtime source failure after publication is separate
+from admission refusal; publication does not promise source availability.
+
 ## Host settings and session transport
 
 `HostSettings` is the one type that holds the Host's runtime settings: the

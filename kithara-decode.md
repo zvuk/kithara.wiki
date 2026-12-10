@@ -104,8 +104,17 @@ so the build decision and the gate's readiness decision cannot disagree.
   smaller than one coarse tick cannot be distinguished from rounding.
   [Source contract](https://github.com/zvuk/kithara/tree/1a1eaa70179390f3fcb000d7bbd483259d24e1ae/crates/kithara-decode/src/composed).
 - **Zero-frame budget** (`ZERO_FRAME_BUDGET`). Queue codecs absorb input without
-  producing PCM, so the loop reports `SourcePending` rather than consuming the
+  producing PCM, so the loop reports `Advanced` rather than consuming the
   demuxer to EOF. Positive PCM output and every seek reset the counter.
+- **The decode outcome separates local progress from an input wait.**
+  `DecoderChunkOutcome::Advanced` reports that input or buffered codec work
+  advanced without PCM; the loop prepares the next chunk again instead of
+  waiting for an input operation to complete. `Pending` keeps the typed source
+  or input condition that must change before preparation can continue, so a
+  `SourcePending` or a busy input wait that arrives before any local progress
+  still reaches the reader as a pending condition. Reader hooks receive no
+  fabricated input stall for local advancement.
+  [Source contract](https://github.com/zvuk/kithara/tree/0e7d44970eaffe56cf5be59d3134bf5a08d2366c/crates/kithara-decode/src/traits.rs).
 - `timeline_gap_frames` is `max(head_strip, timestamp_bias_frames + observed
   forward PTS jumps)`. The maximum is what makes a head-start decode (strip split
   between modelled bias and observed jump) and a mid-stream decode (resyncs on

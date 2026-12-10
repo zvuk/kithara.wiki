@@ -156,7 +156,13 @@ How a change lands depends on the engine:
   engine, whose pitch follows speed. A speed change keeps that engine and its
   state; the new speed starts on the quantum at the frame and the source
   position carries on unbroken
-  (`a_speed_change_continues_the_source_at_the_new_step`).
+  (`a_speed_change_continues_the_source_at_the_new_step`). The renderer takes
+  its first source coordinate with `SourceSteps::next_step` and then fills
+  128-frame coordinate blocks through
+  [`SourceSteps::fill`](kithara-signal), inlined into a non-generic kernel
+  that the release profile compiles for speed. It renders the coordinates
+  that were written before reporting `SampleCountOverflow`, so an earlier
+  sample error wins, and an empty render performs no step.
 - A keylock engine (Signalsmith, Bungee) has latency, and the stretch contract
   gives a running engine up to one output latency to reach a new rate. A speed
   change on a running keylock engine outside a projection therefore primes it

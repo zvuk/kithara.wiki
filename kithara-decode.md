@@ -111,6 +111,40 @@ so the build decision and the gate's readiness decision cannot disagree.
   between modelled bias and observed jump) and a mid-stream decode (resyncs on
   seek, no jump) agree on the number a splice cuts on.
 
+## Decoded channel layout
+
+`AudioSpec::layout` describes the PCM a decoder emits, independently of what
+the container declares. Each backend derives it from its own decoded output
+([source contract](https://github.com/zvuk/kithara/tree/289ecaa619db1f5e97b989c1a3f43f0c24857231/crates/kithara-decode)):
+
+- **Symphonia** reports WAVE order and normalizes custom labels during the
+  copy. Discrete, ambisonic or unrepresentable roles keep their native order
+  as an unspecified layout of the same count. FDK reads the decoded channel
+  types and validates WAVE output order.
+- **Apple** asks the negotiated `AudioConverter` output for its labels and
+  requests canonical order. A `FormatList` source tag establishes no PCM
+  roles; an unavailable layout stays unspecified.
+- **Android** validates the output channel mask against the channel count on
+  every format event; positional masks follow AudioFormat bit order. FLAC
+  keeps the mono or stereo roles the codec defines when the mask is absent.
+  Other absent, index or unsupported roles stay unspecified, and a malformed
+  declaration is a typed error.
+- **WebCodecs** `AudioData` carries no speaker roles, so its output is
+  unspecified at any channel count.
+
+Channel count alone never establishes roles, and missing native metadata
+never triggers a guess or another backend. Positioned PCM is reordered to the
+owner's canonical order in the existing copy; unspecified PCM keeps its native
+order without claiming roles.
+
+A layout change is a format change even when rate and channel count are
+equal, and the new format is published before the PCM it describes.
+Rate-only resampling flushes the PCM of the previous format before the next
+one. Slicing, a seek or recreate, and rate-only resampling keep the layout of
+the PCM they carry. Positioned support is claimed only with channel-specific
+fixtures decoded through that backend; a host mapping test or a compile check
+does not qualify it.
+
 ## Seek pre-roll and trim
 
 Two steps, split across the demuxer and `ComposedDecoder`.

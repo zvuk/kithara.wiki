@@ -101,7 +101,10 @@ never in production code.
 constructed by callers. `HttpClient::new(options, pools, cancel)` panics if the backend builder fails, and `cancel` MUST come
 from the consumer crate's cancel tree (`master_cancel.child()` at `App` / `Queue` / FFI player) — orphan tokens are
 forbidden in production code. `with_observer` rebuilds the retry layer around the *same* inner client and
-`ConnectionMetrics`, so swapping observers never reopens the pool.
+`ConnectionMetrics`, so swapping observers never reopens the pool. A handle
+derived with a different retry policy shares that transport, cancel token and
+connection counter, keeps the client's `inactivity_timeout`, and its own
+policy bounds its requests and the resume of its bodies.
 
 Two independent budgets, each sized by `RetryPolicy::max_retries`:
 
@@ -111,7 +114,11 @@ Two independent budgets, each sized by `RetryPolicy::max_retries`:
 - `resumable_body` heals one established body: on a stall (no chunk within `inactivity_timeout`), a transient chunk error,
   or a clean EOF before the promised `content-length`, it re-fetches `bytes=base_start+consumed-end`. A `206` resume
   yields `skip = 0`; a `200` (server ignored `Range`) yields `skip = base_start + consumed`, so the consumer still sees
-  one continuous, non-duplicated stream. Fatal causes and cancellation end the stream at once.
+  one continuous, non-duplicated stream. Fatal causes and cancellation end the stream at once. A failed
+  re-establish charges that same budget: a retryable failure of the resume request waits the policy's delay (the
+  client's token ends that wait at once) and re-establishes again, and a spent budget, a zero one included, ends
+  the body with a terminal `RetryExhausted` naming the budget and carrying the last failure, after at most one
+  request plus one per unit of budget.
 
 Every streaming fetch (`stream`, `get_range`) is wrapped by `resumable_body` before reaching a consumer. `get_bytes` /
 `post_bytes` do not ride the resilient stream, so their body collection is separately bounded by `inactivity_timeout` per

@@ -20,7 +20,7 @@ protocols; recovered PCM is not a second alignment path.
 
 ## Tempo intent ownership
 
-[Source contract](https://github.com/zvuk/kithara/tree/c128bbf6edacc84ea35ed26763e3b7637d887363/crates/kithara-link).
+[Source contract](https://github.com/zvuk/kithara/tree/dac555386e7231041932398cfd4172773eb76b46/crates/kithara-link).
 
 Common tempo intent goes to [Host admission](kithara-host#shared-tempo-admission-and-publication).
 Link contributes its participant count, readiness and minimum frame, including
@@ -30,6 +30,9 @@ A linked participant retains its native child identity and publication guard
 until the decision is adopted or aborted, and forwards real terminal outcomes.
 
 Local grid, mode and session-axis corrections remain Link-owned and use Play's
-existing command pass. They are distinct from choosing a common tempo frame;
-the tempo migration does not make every alignment or start-correction state
-obsolete.
+existing command pass. They are distinct from choosing a common tempo frame.
+A linked deck no longer keeps a start recovery: `withdrawn` and `start_caller`
+are gone. A superseded start settles with its own `Stale` rejection, and a
+replanned start settles under its own identity. `alignment` and the
+`retime_silent` / `retime_sounding` states remain because they carry the domain
+correction and the custody-receipt retry.
